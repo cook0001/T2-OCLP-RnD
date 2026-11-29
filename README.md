@@ -1,10 +1,11 @@
-> **2018 T2 Mac Support R&D (`rd/2018-mac-support`)**
+> **T2 Mac Support R&D (`cook0001/T2-OCLP-RnD` / `rd/2018-mac-support`)**
 >
-> Helping research macOS Tahoe support for 2018 T2 Macs (`MacBookAir8,1`, `MacBookPro15,1`, `MacBookPro15,2`, `Macmini8,1`)?
-> - **Instructions & Mode 1/2/3 Guide**: [2018-volunteer-kit/README.md](./2018-volunteer-kit/README.md)
-> - **Mode 1 Quick Run (Sonoma/Sequoia, read-only)**: run `zsh ./2018-volunteer-kit/collect_2018_mac_diagnostics.command`
-> - **Mode 2 Diagnostic EFI Downloads**: [2018-volunteer-kit-v1 Release](https://github.com/cook0001/OpenCore-Legacy-Patcher/releases/tag/2018-volunteer-kit-v1)
-> - **Post Your `.zip` Bundle**: [Collection Thread (Issue #1)](https://github.com/cook0001/OpenCore-Legacy-Patcher/issues/1) | [All Issues](https://github.com/cook0001/OpenCore-Legacy-Patcher/issues)
+> Helping research macOS Tahoe support for Tahoe-dropped Intel T2 Macs (`iMacPro1,1`, `MacBookAir8,1/8,2/9,1`, `MacBookPro15,1–15,4`, `MacBookPro16,3`, `Macmini8,1`)?
+> - **Instructions & Mode 1/2/3 Guide**: [t2-volunteer-kit/README.md](./t2-volunteer-kit/README.md)
+> - **Collector Tool (`Collect-OCLP-Diagnostics.command`)**: [tools/diagnostics/README.md](./tools/diagnostics/README.md)
+> - **Mode 1 Quick Run (Sonoma/Sequoia, read-only)**: run `zsh ./tools/diagnostics/Collect-OCLP-Diagnostics.command`
+> - **Volunteer Kit & Mode 2 Debug EFI Downloads**: [t2-volunteer-kit-v1 Release](https://github.com/cook0001/T2-OCLP-RnD/releases/tag/t2-volunteer-kit-v1)
+> - **Post Your `oclp-diag-*.zip` Bundle**: [Collection Thread (Issue #1)](https://github.com/cook0001/T2-OCLP-RnD/issues/1) | [All Issues](https://github.com/cook0001/T2-OCLP-RnD/issues)
 
 ---
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate external-USB diagnostic OpenCore EFI bundles for 2018 T2 Macs."""
+"""Generate T2 Mac volunteer capture kits and external-USB diagnostic OpenCore EFI bundles."""
 
 import argparse
 import plistlib
@@ -19,9 +19,15 @@ from opencore_legacy_patcher.efi_builder import build
 
 
 TARGET_MODELS = [
+    "iMacPro1,1",
     "MacBookAir8,1",
+    "MacBookAir8,2",
+    "MacBookAir9,1",
     "MacBookPro15,1",
     "MacBookPro15,2",
+    "MacBookPro15,3",
+    "MacBookPro15,4",
+    "MacBookPro16,3",
     "Macmini8,1",
 ]
 
@@ -48,22 +54,29 @@ def _package_zip(source_dir: Path, zip_path: Path) -> None:
 
 def build_diagnostic_efis(out_dir: Path, models: list[str]) -> None:
     kit_dir = Path(__file__).resolve().parent
-    collector = kit_dir / "collect_2018_mac_diagnostics.command"
+    collector = REPO_ROOT / "tools/diagnostics/Collect-OCLP-Diagnostics.command"
     readme = kit_dir / "README.md"
+
+    if not collector.is_file():
+        raise FileNotFoundError(f"Unified collector script not found: {collector}")
 
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Always publish the zero-risk native collector kit separately.
+    # Publish the standalone collector script alongside the native capture zip for curl/direct use.
+    _copy_if_present(collector, out_dir / collector.name)
+
     with tempfile.TemporaryDirectory() as native_tmp:
-        native_root = Path(native_tmp) / "2018-Native-Capture-Kit"
+        native_root = Path(native_tmp) / "T2-Native-Capture-Kit"
         native_root.mkdir()
         _copy_if_present(collector, native_root / collector.name)
         _copy_if_present(readme, native_root / readme.name)
-        _package_zip(native_root.parent, out_dir / "2018-Native-Capture-Kit.zip")
+        _package_zip(native_root.parent, out_dir / "T2-Native-Capture-Kit.zip")
+    print(f"Built native capture kit: {out_dir / 'T2-Native-Capture-Kit.zip'}")
 
     cleanup_constants = constants.Constants()
     try:
         for model in models:
+            shutil.rmtree(cleanup_constants.build_path, ignore_errors=True)
             c = constants.Constants()
             c.validate = True
             c.custom_model = model
@@ -90,14 +103,16 @@ def build_diagnostic_efis(out_dir: Path, models: list[str]) -> None:
             if cfg["Misc"]["Debug"]["Target"] != 0x43:
                 raise RuntimeError(f"Unexpected OpenCore Debug Target for {model}: {cfg['Misc']['Debug']['Target']}")
 
+            asset_model = model.replace(",", ".")
+            zip_name = f"{asset_model}-Diag-EFI.zip"
             with tempfile.TemporaryDirectory() as stage_tmp:
-                bundle_root = Path(stage_tmp) / f"{model}-Diag-EFI"
+                bundle_root = Path(stage_tmp) / f"{asset_model}-Diag-EFI"
                 bundle_root.mkdir()
                 shutil.copytree(c.opencore_release_folder / "EFI", bundle_root / "EFI")
                 _copy_if_present(collector, bundle_root / collector.name)
                 _copy_if_present(readme, bundle_root / readme.name)
-                _package_zip(bundle_root.parent, out_dir / f"{model}-Diag-EFI.zip")
-            print(f"Built & validated: {out_dir / f'{model}-Diag-EFI.zip'}")
+                _package_zip(bundle_root.parent, out_dir / zip_name)
+            print(f"Built & validated: {out_dir / zip_name}")
     finally:
         shutil.rmtree(cleanup_constants.build_path, ignore_errors=True)
 
@@ -108,13 +123,13 @@ def main() -> int:
         "--out",
         type=Path,
         default=Path(__file__).resolve().parent / "dist",
-        help="Output directory for volunteer ZIP archives",
+        help="Output directory for volunteer ZIP archives and collector script",
     )
     parser.add_argument(
         "--models",
         nargs="+",
         default=TARGET_MODELS,
-        help="2018 SMBIOS identifiers to package",
+        help="T2 SMBIOS identifiers to package",
     )
     args = parser.parse_args()
     build_diagnostic_efis(args.out, args.models)
