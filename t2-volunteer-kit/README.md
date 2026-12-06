@@ -77,7 +77,7 @@ By default, T2 Macs block booting `EFI Boot` from external USB drives:
 
 1. Prepare a **spare USB flash drive or external USB SSD** formatted as **GPT / FAT32** (or use an external macOS Tahoe installer USB whose EFI partition you want to test with).
 2. Extract `<Model>-Diag-EFI.zip` for your Mac and copy the `EFI` folder onto the **USB drive's `EFI` partition** (never onto your internal disk).
-   - This config uses OpenCore DEBUG (`Target=0x43`, `DisplayLevel=0x80000042`), verbose `-v`, `-liludbgall liludump=90`, `DebugEnhancer.kext`, `SecureBootModel=Disabled`, and neutral serial settings.
+   - This config uses OpenCore DEBUG (`Target=0x43`, `DisplayLevel=0x80000042`), `LauncherOption=Disabled` and `NVRAM WriteFlash=False` (so your internal disk boot order and NVRAM stay untouched), `APFS HideVerbose=False` (so early `boot.efi` messages remain visible), verbose `-v`, `-no_compat_check`, `-liludbgall liludump=90`, `DebugEnhancer.kext`, `SecureBootModel=Disabled`, neutral serial settings, `gpu-power-prefs` iGPU routing on `MacBookPro15,1`, and the `x86legacyap` `Booter -> Patch` for Tahoe APFS root-hash manifest lookups.
 3. Reboot holding **`Option` (`Alt`)**, select **`EFI Boot`**, and attempt booting your **external Tahoe installer or external test volume**.
 4. If macOS kernel panics or hangs after OpenCore hands off to the kernel, **take a clear photo of the screen** showing the panic backtrace (`AppleSEPManager`, `AppleKeyStore`, `IOBufferCopyController`, `AppleCredentialManager`, etc.).
 5. Reboot back into your normal internal macOS install with the test USB still plugged in, then run `Collect-OCLP-Diagnostics.command`:
@@ -95,7 +95,7 @@ If you have already booted or tested **BridgePatcher** (or another Tahoe T2 boot
 3. Upload the generated `oclp-diag-*.zip` file(s). It captures:
    - Sanitized `EFI/OC/config.plist` (`ACPI->Add`, `Kernel->Block/Patch/Add`, `NVRAM boot-args`, `SecureBootModel`) and kext version inventory
    - `opencore-*.txt` and `Lilu_*.txt` logs
-   - Loaded kexts (`kmutil showloaded` / `kextstat`), `/Library/Extensions`, `csrutil status`, `authenticated-root status`, APFS snapshot layout, and `dmesg`
+   - Loaded kexts (`kmutil showloaded` / `kextstat`), `/Library/Extensions`, `csrutil status`, `authenticated-root status`, APFS snapshot layout, T2 ARV / `Preboot` `.im4m` manifest & `boot.efi` `SBGMFNS` status (`t2_arv_status.txt`), and `dmesg`
    - T2/SEP/Bridge IORegistry dumps, `/Library/Logs/DiagnosticReports` (`*.panic`, `*Bridge*`, `*SEP*`, `*.ips`), `/var/log`, and Unified Logs
 
 ## Privacy and Redaction

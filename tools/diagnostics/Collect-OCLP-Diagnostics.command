@@ -6,7 +6,7 @@
 emulate -L zsh
 setopt NULL_GLOB
 
-SCRIPT_VERSION="1.0.3"
+SCRIPT_VERSION="1.0.4"
 SCRIPT_PATH="${0:A}"
 SCRIPT_DIR="${SCRIPT_PATH:h}"
 
@@ -228,9 +228,9 @@ sanitize_text() {
             gsub("Address: " mac_dash_re, "Address: [REDACTED_MAC]", line)
         }
 
-        # NVRAM & OCLP spoofed tokens / Find My / iCloud
-        if (index(line, "OCLP-Spoofed") > 0 || index(line, "fmm-") > 0 || index(line, "bluetooth") > 0 || index(line, "SerialNumber") > 0) {
-            if (match(line, /(OCLP-Spoofed-SN|OCLP-Spoofed-MLB|fmm-mobileme-token-[^[:space:]:=]+|fmm-computer-name|bluetoothActiveControllerInfo|bluetoothInternalControllerInfo|SystemSerialNumber|BoardSerialNumber)/)) {
+        # NVRAM & OCLP/BridgePatcher spoofed tokens / Find My / iCloud
+        if (index(line, "OCLP-Spoofed") > 0 || index(line, "BridgePatcher-Spoofed") > 0 || index(line, "fmm-") > 0 || index(line, "bluetooth") > 0 || index(line, "SerialNumber") > 0) {
+            if (match(line, /(OCLP-Spoofed-SN|OCLP-Spoofed-MLB|BridgePatcher-Spoofed-SN|BridgePatcher-Spoofed-MLB|fmm-mobileme-token-[^[:space:]:=]+|fmm-computer-name|bluetoothActiveControllerInfo|bluetoothInternalControllerInfo|SystemSerialNumber|BoardSerialNumber)/)) {
                 line = substr(line, 1, RSTART + RLENGTH - 1) " [REDACTED]"
             }
         }
@@ -239,6 +239,11 @@ sanitize_text() {
                 if (match(line, /(MLB|ROM|SystemUUID)[[:space:]]*[:=]/)) {
                     line = substr(line, 1, RSTART + RLENGTH - 1) " [REDACTED]"
                 }
+            }
+        }
+        if (index(line, "[REDACTED]") == 0 && (index(line, "ApECID") > 0 || index(line, "ap-ecid") > 0 || index(line, "random-seed") > 0)) {
+            if (match(line, /(ApECID|"ap-ecid"|"random-seed")[[:space:]:=]+/)) {
+                line = substr(line, 1, RSTART + RLENGTH - 1) "[REDACTED]"
             }
         }
 
@@ -308,7 +313,7 @@ sanitize_plist_xml() {
         in_data = 0
         hex2 = "[0-9A-Fa-f][0-9A-Fa-f]"
         mac_re = hex2 ":" hex2 ":" hex2 ":" hex2 ":" hex2 ":" hex2
-        sensitive_re = "<key>(IOPlatformSerialNumber|IOPlatformUUID|serial-number|system-id|SystemSerialNumber|BoardSerialNumber|MLB|ROM|SystemUUID|IOMACAddress|IOEthernetAddress|mac-address|local-mac-address|bluetoothAddress|kUSBSerialNumberString|USB Serial Number|SerialNumber|OCLP-Spoofed-SN|OCLP-Spoofed-MLB|fmm-mobileme-token-[^<]*|fmm-computer-name|bluetoothActiveControllerInfo|bluetoothInternalControllerInfo|SSID_STR|BSSID|wifi-ssid)</key>"
+        sensitive_re = "<key>(IOPlatformSerialNumber|IOPlatformUUID|serial-number|system-id|ap-ecid|ApECID|random-seed|SystemSerialNumber|BoardSerialNumber|MLB|ROM|SystemUUID|IOMACAddress|IOEthernetAddress|mac-address|local-mac-address|bluetoothAddress|kUSBSerialNumberString|USB Serial Number|SerialNumber|OCLP-Spoofed-SN|OCLP-Spoofed-MLB|BridgePatcher-Spoofed-SN|BridgePatcher-Spoofed-MLB|fmm-mobileme-token-[^<]*|fmm-computer-name|bluetoothActiveControllerInfo|bluetoothInternalControllerInfo|SSID_STR|BSSID|wifi-ssid)</key>"
     }
     in_data {
         if ($0 ~ /<\/data>/) {
@@ -365,6 +370,8 @@ sanitize_config_plist() {
         ":PlatformInfo:DataHub:SystemUUID"
         ":NVRAM:Add:4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:OCLP-Spoofed-SN"
         ":NVRAM:Add:4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:OCLP-Spoofed-MLB"
+        ":NVRAM:Add:4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:BridgePatcher-Spoofed-SN"
+        ":NVRAM:Add:4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:BridgePatcher-Spoofed-MLB"
     )
     local k
     for k in "${keys_to_delete[@]}"; do
@@ -729,6 +736,58 @@ run_privileged_helper() {
             [[ -f "$df" && -r "$df" ]] || continue
             /bin/cp "$df" "$priv_dir/offline_diag/${df:t}" 2>/dev/null || true
         done
+
+        # Capture offline target Preboot manifests + Preboot boot.efi read-only
+        local tgt_dinfo tgt_uuid tgt_cont pb_dev pb_info pb_mounted pb_mp tmp_pb_mp
+        tgt_dinfo="$(/usr/sbin/diskutil info "$data_root" 2>/dev/null || /usr/sbin/diskutil info "$offline_target" 2>/dev/null || true)"
+        tgt_uuid="$(print -r -- "$tgt_dinfo" | /usr/bin/awk -F': *' '/Volume UUID:/ {print $2; exit}')"
+        tgt_cont="$(print -r -- "$tgt_dinfo" | /usr/bin/awk -F': *' '/APFS Container:/ {print $2; exit}')"
+        if [[ -n "$tgt_cont" ]]; then
+            pb_dev="$(/usr/sbin/diskutil apfs list "$tgt_cont" 2>/dev/null | /usr/bin/awk '/APFS Volume Disk \(Role\):.*\(Preboot\)/ {print $5; exit}')"
+            if [[ -n "$pb_dev" ]]; then
+                pb_info="$(/usr/sbin/diskutil info "$pb_dev" 2>/dev/null || true)"
+                pb_mounted="$(print -r -- "$pb_info" | /usr/bin/awk -F': *' '/Mounted:/ {print $2; exit}')"
+                pb_mp="$(print -r -- "$pb_info" | /usr/bin/awk -F': *' '/Mount Point:/ {print $2; exit}')"
+                tmp_pb_mp=""
+                if [[ "$pb_mounted" != "Yes" || -z "$pb_mp" || ! -d "$pb_mp" ]]; then
+                    tmp_pb_mp="$mnt_root/preboot_${pb_dev}"
+                    /bin/mkdir -p "$tmp_pb_mp"
+                    if /usr/sbin/diskutil mount readOnly nobrowse -mountPoint "$tmp_pb_mp" "$pb_dev" >/dev/null 2>&1; then
+                        temp_mounts+=("$tmp_pb_mp")
+                        pb_mp="$tmp_pb_mp"
+                    else
+                        pb_mp=""
+                        /bin/rmdir "$tmp_pb_mp" 2>/dev/null || true
+                        tmp_pb_mp=""
+                    fi
+                fi
+                if [[ -n "$pb_mp" && -d "$pb_mp" ]]; then
+                    {
+                        if [[ -n "$tgt_uuid" && -d "${pb_mp}/${tgt_uuid}" ]]; then
+                            local pver pbuild
+                            pver="$(plist_read_key "${pb_mp}/${tgt_uuid}/System/Library/CoreServices/SystemVersion.plist" "ProductVersion" || echo "unknown")"
+                            pbuild="$(plist_read_key "${pb_mp}/${tgt_uuid}/System/Library/CoreServices/SystemVersion.plist" "ProductBuildVersion" || echo "?")"
+                            print -r -- "--- Preboot Volume: ${tgt_uuid} (macOS ${pver} ${pbuild}, offline container ${tgt_cont}/${pb_dev}) ---"
+                            typeset -a pb_im4ms=("${pb_mp}/${tgt_uuid}"/usr/standalone/OS.dmg.root_hash.*.im4m(N))
+                            if (( ${#pb_im4ms} > 0 )); then
+                                /bin/ls -la "${pb_im4ms[@]}" 2>&1 || true
+                            else
+                                print -r -- "No OS.dmg.root_hash.*.im4m manifests in ${tgt_uuid}"
+                            fi
+                            if [[ -f "${pb_mp}/${tgt_uuid}/System/Library/CoreServices/boot.efi" ]]; then
+                                scan_boot_efi_sbgmfns "${pb_mp}/${tgt_uuid}/System/Library/CoreServices/boot.efi"
+                            fi
+                        else
+                            print -r -- "Target Preboot mounted at ${pb_mp} (${pb_dev}), UUID dir '${tgt_uuid:-unknown}' not matched"
+                        fi
+                    } > "$priv_dir/offline_preboot.txt"
+                    if [[ -n "$tmp_pb_mp" ]]; then
+                        /usr/sbin/diskutil unmount "$tmp_pb_mp" >/dev/null 2>&1 || /usr/sbin/diskutil unmount force "$tmp_pb_mp" >/dev/null 2>&1 || true
+                        /bin/rmdir "$tmp_pb_mp" 2>/dev/null || true
+                    fi
+                fi
+            fi
+        fi
     fi
 
     exit 0
@@ -1215,6 +1274,100 @@ collect_hardware() {
     record_section "hardware" "ok" "real_model=$real_model reported=$reported_model"
 }
 
+scan_boot_efi_sbgmfns() {
+    local boot_efi="$1"
+    if [[ ! -f "$boot_efi" ]]; then
+        print -r -- "$boot_efi: not found"
+        return 0
+    fi
+    if [[ ! -r "$boot_efi" ]]; then
+        print -r -- "$boot_efi: not readable"
+        return 0
+    fi
+    if [[ -x "/usr/bin/perl" ]]; then
+        /usr/bin/perl -e '
+            my $p = shift @ARGV;
+            open my $fh, "<:raw", $p or do { print "$p: unreadable ($!)\n"; exit 0; };
+            local $/;
+            my $b = <$fh>;
+            my @off;
+            while ($b =~ /\x4c\x89\xf2\xff\x50\x48\x48\x89\xc7\x48\x85\xc0\x0f\x88.{4}\x48\x83\x3d.{4}\x00\x0f\x84/sg) {
+                push @off, sprintf("0x%x", $-[0]);
+            }
+            printf "%s: matches=%d offsets=%s\n", $p, scalar(@off), (@off ? join(",", @off) : "none");
+        ' "$boot_efi" 2>&1 || true
+    else
+        print -r -- "$boot_efi: /usr/bin/perl unavailable; SBGMFNS scan skipped"
+    fi
+}
+
+nvram_get_raw_value() {
+    local key="$1"
+    local raw val
+    raw="$(/usr/sbin/nvram "$key" 2>/dev/null)" || return 1
+    [[ -z "$raw" ]] && return 1
+    val="${raw#*$'\t'}"
+    val="${val//$'\r'/}"
+    print -r -- "$val"
+}
+
+collect_t2_arv_status() {
+    local t2_guid="94B73556-2197-4702-82A8-3E1337DAFBFB"
+    local hw_model bridge_model sec_policy ap_ecid_state be
+
+    hw_model="$(nvram_get_clean "${t2_guid}:HardwareModel" || echo "(not set)")"
+    bridge_model="$(nvram_get_clean "${t2_guid}:BridgeOSHardwareModel" || echo "(not set)")"
+    sec_policy="$(nvram_get_raw_value "${t2_guid}:AppleSecureBootPolicy" || echo "(not set)")"
+    case "$sec_policy" in
+        "%00"|"%00%00%00%00"|"0") sec_policy="0 ($sec_policy)" ;;
+        "%01"|"%01%00%00%00"|"1") sec_policy="1 ($sec_policy)" ;;
+        "%02"|"%02%00%00%00"|"2") sec_policy="2 ($sec_policy)" ;;
+    esac
+    if /usr/sbin/nvram "${t2_guid}:ApECID" >/dev/null 2>&1; then
+        ap_ecid_state="present ([REDACTED])"
+    else
+        ap_ecid_state="(not set)"
+    fi
+
+    {
+        print -r -- "=== T2 Secure Boot & HardwareModel NVRAM (${t2_guid}) ==="
+        print -r -- "HardwareModel:         $hw_model"
+        print -r -- "BridgeOSHardwareModel: $bridge_model"
+        print -r -- "AppleSecureBootPolicy: $sec_policy"
+        print -r -- "ApECID:                $ap_ecid_state"
+        print -r -- ""
+        print -r -- "=== IODeviceTree:/chosen (ARV & Coprocessor) ==="
+        /usr/sbin/ioreg -l -w0 -p IODeviceTree -r -n chosen -d 1 2>&1 | /usr/bin/grep -v '"IOProgressBackbuffer"' || true
+        print -r -- ""
+        print -r -- "=== Live Preboot OS.dmg.root_hash.*.im4m Manifests ==="
+        local pb_dir pb_uuid pver pbuild pb_found=0
+        typeset -a pb_im4ms=()
+        for pb_dir in /System/Volumes/Preboot/*(/N); do
+            [[ -d "$pb_dir/usr/standalone" || -d "$pb_dir/System/Library/CoreServices" ]] || continue
+            pb_uuid="${pb_dir:t}"
+            pver="$(plist_read_key "$pb_dir/System/Library/CoreServices/SystemVersion.plist" "ProductVersion" || echo "unknown")"
+            pbuild="$(plist_read_key "$pb_dir/System/Library/CoreServices/SystemVersion.plist" "ProductBuildVersion" || echo "?")"
+            print -r -- "--- Preboot Volume: ${pb_uuid} (macOS ${pver} ${pbuild}) ---"
+            pb_im4ms=("$pb_dir"/usr/standalone/OS.dmg.root_hash.*.im4m(N))
+            if (( ${#pb_im4ms} > 0 )); then
+                /bin/ls -la "${pb_im4ms[@]}" 2>&1 || true
+            else
+                print -r -- "  (none)"
+            fi
+            pb_found=1
+        done
+        if [[ $pb_found -eq 0 ]]; then
+            print -r -- "None found under /System/Volumes/Preboot/*"
+        fi
+        print -r -- ""
+        print -r -- "=== Read-Only boot.efi SBGMFNS Pattern Check ==="
+        scan_boot_efi_sbgmfns "/System/Library/CoreServices/boot.efi"
+        for be in /System/Volumes/Preboot/*/System/Library/CoreServices/boot.efi(N); do
+            scan_boot_efi_sbgmfns "$be"
+        done
+    } | sanitize_text > "$STAGE_DIR/system/t2_arv_status.txt"
+}
+
 collect_system_state() {
     log_msg "Collecting OS, security, disk, kext, and NVRAM state..."
     /bin/mkdir -p "$STAGE_DIR/system"
@@ -1247,6 +1400,8 @@ collect_system_state() {
     } | sanitize_text > "$STAGE_DIR/system/os_and_security.txt"
 
     /usr/sbin/nvram -p 2>&1 | sanitize_text > "$STAGE_DIR/system/nvram.txt" || true
+
+    collect_t2_arv_status
 
     {
         print -r -- "=== diskutil list ==="
@@ -1315,9 +1470,18 @@ collect_oclp_state() {
         print -r -- "OCLP-Model:        $(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:OCLP-Model" || echo "(not set)")"
         print -r -- "OCLP-Settings:     $(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:OCLP-Settings" || echo "(not set)")"
         print -r -- "opencore-version:  $(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:opencore-version" || echo "(not set)")"
-        print -r -- "oem-product:       $(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:oem-product" || echo "(not set)")"
-        print -r -- "oem-board:         $(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:oem-board" || echo "(not set)")"
-        print -r -- "boot-path:         $(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:boot-path" || echo "(not set)")"
+        print -r -- "oem-product:          $(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:oem-product" || echo "(not set)")"
+        print -r -- "oem-board:            $(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:oem-board" || echo "(not set)")"
+        print -r -- "boot-path:            $(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:boot-path" || echo "(not set)")"
+        local bp_ver bp_mod bp_set
+        bp_ver="$(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:BridgePatcher-Version" || echo "")"
+        bp_mod="$(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:BridgePatcher-Model" || echo "")"
+        bp_set="$(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:BridgePatcher-Settings" || echo "")"
+        if [[ -n "$bp_ver" || -n "$bp_mod" || -n "$bp_set" ]]; then
+            print -r -- "BridgePatcher-Version:  ${bp_ver:-(not set)}"
+            print -r -- "BridgePatcher-Model:    ${bp_mod:-(not set)}"
+            print -r -- "BridgePatcher-Settings: ${bp_set:-(not set)}"
+        fi
         print -r -- ""
         print -r -- "=== Installed OCLP App Bundles ==="
         local app_path aver abuild
@@ -1640,6 +1804,42 @@ collect_offline_target() {
         print -r -- ""
         print -r -- "=== Target /Library/Developer/KDKs ==="
         /bin/ls -la "$data_root/Library/Developer/KDKs" 2>&1 || true
+        print -r -- ""
+        print -r -- "=== Target Preboot OS.dmg.root_hash.*.im4m Manifests ==="
+        local tgt_uuid=""
+        tgt_uuid="$(/usr/sbin/diskutil info "$data_root" 2>/dev/null | /usr/bin/awk -F': *' '/Volume UUID:/ {print $2; exit}' || true)"
+        if [[ -z "$tgt_uuid" ]]; then
+            tgt_uuid="$(/usr/sbin/diskutil info "$sys_root" 2>/dev/null | /usr/bin/awk -F': *' '/Volume UUID:/ {print $2; exit}' || true)"
+        fi
+        if [[ -s "$WORK_DIR/privileged/offline_preboot.txt" ]]; then
+            /bin/cat "$WORK_DIR/privileged/offline_preboot.txt"
+        else
+            typeset -a tgt_manifests=()
+            if [[ -n "$tgt_uuid" ]]; then
+                tgt_manifests=(
+                    "/System/Volumes/Preboot/${tgt_uuid}"/usr/standalone/OS.dmg.root_hash.*.im4m(N)
+                    /Volumes/Preboot/"${tgt_uuid}"/usr/standalone/OS.dmg.root_hash.*.im4m(N)
+                )
+            fi
+            if (( ${#tgt_manifests} > 0 )); then
+                local pver pbuild
+                pver="$(plist_read_key "/System/Volumes/Preboot/${tgt_uuid}/System/Library/CoreServices/SystemVersion.plist" "ProductVersion" || plist_read_key "/Volumes/Preboot/${tgt_uuid}/System/Library/CoreServices/SystemVersion.plist" "ProductVersion" || echo "unknown")"
+                pbuild="$(plist_read_key "/System/Volumes/Preboot/${tgt_uuid}/System/Library/CoreServices/SystemVersion.plist" "ProductBuildVersion" || plist_read_key "/Volumes/Preboot/${tgt_uuid}/System/Library/CoreServices/SystemVersion.plist" "ProductBuildVersion" || echo "?")"
+                print -r -- "--- Preboot Volume: ${tgt_uuid} (macOS ${pver} ${pbuild}, offline target) ---"
+                /bin/ls -la "${tgt_manifests[@]}" 2>&1 || true
+            else
+                print -r -- "Not found or Preboot not mounted for target UUID (${tgt_uuid:-unknown})"
+            fi
+        fi
+        print -r -- ""
+        print -r -- "=== Target boot.efi SBGMFNS Pattern Check ==="
+        scan_boot_efi_sbgmfns "$sys_root/System/Library/CoreServices/boot.efi"
+        if [[ ! -s "$WORK_DIR/privileged/offline_preboot.txt" && -n "$tgt_uuid" ]]; then
+            local pbe
+            for pbe in "/System/Volumes/Preboot/${tgt_uuid}"/System/Library/CoreServices/boot.efi(N) /Volumes/Preboot/"${tgt_uuid}"/System/Library/CoreServices/boot.efi(N); do
+                scan_boot_efi_sbgmfns "$pbe"
+            done
+        fi
     } | sanitize_text > "$STAGE_DIR/offline_target/target_info.txt"
 
     if [[ -f "$sys_root/System/Library/CoreServices/OpenCore-Legacy-Patcher.plist" ]]; then

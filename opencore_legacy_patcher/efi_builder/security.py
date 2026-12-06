@@ -88,6 +88,23 @@ class BuildSecurity:
             logging.info("- Disabling SecureBootModel")
             self.config["Misc"]["Security"]["SecureBootModel"] = "Disabled"
 
+            model_info = smbios_data.smbios_dictionary.get(self.model, {})
+            if (
+                model_info.get("SecureBootModel") is not None
+                and model_info.get("Max OS Supported", os_data.os_data.max_os) < os_data.os_data.tahoe
+            ):
+                # Tahoe removed per-model OS.dmg.root_hash.<model>ap.im4m manifests for
+                # 2018-2019 T2 Macs (e.g. j174ap on Macmini8,1). boot.efi reads HardwareModel
+                # from T2 NVRAM and fails EB.RH.LRH with Err(0xE), panicking apfs_vfsop_mount
+                # with ENEEDAUTH (81). Redirecting to x86legacyap loads the shared Apple-signed
+                # manifest validated natively by AppleImage4 __chip_x86_ap_void under No Security.
+                logging.info("- Redirecting T2 ARV root-hash manifest lookup to x86legacyap")
+                support.BuildSupport(self.model, self.constants, self.config).get_item_by_kv(
+                    self.config["Booter"]["Patch"],
+                    "Comment",
+                    "Redirect T2 ARV root-hash manifest to x86legacyap",
+                )["Enabled"] = True
+
         if smbios_data.smbios_dictionary[self.model]["Max OS Supported"] < os_data.os_data.sonoma:
             logging.info("- Enabling AMFIPass")
             support.BuildSupport(self.model, self.constants, self.config).enable_kext("AMFIPass.kext", self.constants.amfipass_version, self.constants.amfipass_path)

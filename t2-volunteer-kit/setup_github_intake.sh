@@ -71,7 +71,7 @@ fi
 RELEASE_NOTES=$(cat <<'EOF'
 Volunteer diagnostic collector and Mode 2 external-USB debug EFIs for Tahoe-dropped **Intel T2 Macs** (`iMacPro1,1`, `MacBookAir8,1`, `MacBookAir8,2`, `MacBookAir9,1`, `MacBookPro15,1`, `MacBookPro15,2`, `MacBookPro15,3`, `MacBookPro15,4`, `MacBookPro16,3`, `Macmini8,1`).
 
-All kits bundle `Collect-OCLP-Diagnostics.command` (v1.0.3): standalone macOS `zsh`, native dialogs with Terminal/RecoveryOS fallback, optional one-time admin elevation for read-only EFI mounting, screenshot and panic-photo attachment, full hardware/USB/T2 IORegistry XML dumps, 3h Unified Logs, automatic privacy redaction, and automatic 24 MB zip splitting for GitHub uploads.
+All kits bundle `Collect-OCLP-Diagnostics.command` (v1.0.4): standalone macOS `zsh`, native dialogs with Terminal/RecoveryOS fallback, optional one-time admin elevation for read-only EFI mounting, screenshot and panic-photo attachment, full hardware/USB/T2 IORegistry XML dumps, T2 ARV / Preboot `.im4m` and `boot.efi` checks, 3h Unified Logs, automatic privacy redaction, and automatic 24 MB zip splitting for GitHub uploads.
 
 ### Direct Downloads
 

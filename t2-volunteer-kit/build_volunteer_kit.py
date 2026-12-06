@@ -87,9 +87,23 @@ def build_diagnostic_efis(out_dir: Path, models: list[str]) -> None:
             c.secure_status = False
             c.sip_status = True
             c.serial_settings = "None"
+            c.nvram_write = False
 
             build.BuildOpenCore(model, c)
             config_plist = c.opencore_release_folder / "EFI/OC/config.plist"
+
+            cfg = plistlib.load(config_plist.open("rb"))
+            cfg["Misc"]["Boot"]["LauncherOption"] = "Disabled"
+            cfg["UEFI"]["APFS"]["HideVerbose"] = False
+            apple_nvram = cfg["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"]
+            boot_args_tokens = apple_nvram.get("boot-args", "").split()
+            if "-no_compat_check" not in boot_args_tokens:
+                boot_args_tokens.append("-no_compat_check")
+            apple_nvram["boot-args"] = " ".join(boot_args_tokens)
+            if model == "MacBookPro15,1":
+                cfg["NVRAM"]["Add"].setdefault("FA4CE28D-B62F-4C99-9CC3-6815686E30F9", {})["gpu-power-prefs"] = b"\x01\x00\x00\x00"
+            plistlib.dump(cfg, config_plist.open("wb"), sort_keys=False)
+
             result = subprocess.run(
                 [c.ocvalidate_path, str(config_plist)],
                 stdout=subprocess.PIPE,
@@ -102,6 +116,25 @@ def build_diagnostic_efis(out_dir: Path, models: list[str]) -> None:
             cfg = plistlib.load(config_plist.open("rb"))
             if cfg["Misc"]["Debug"]["Target"] != 0x43:
                 raise RuntimeError(f"Unexpected OpenCore Debug Target for {model}: {cfg['Misc']['Debug']['Target']}")
+            if cfg["Misc"]["Boot"]["LauncherOption"] != "Disabled":
+                raise RuntimeError(f"Unexpected LauncherOption for {model}: {cfg['Misc']['Boot']['LauncherOption']}")
+            if cfg["NVRAM"]["WriteFlash"] is not False:
+                raise RuntimeError(f"Expected WriteFlash=False for {model}")
+            if cfg["UEFI"]["APFS"]["HideVerbose"] is not False:
+                raise RuntimeError(f"Expected APFS HideVerbose=False for {model}")
+            if model == "MacBookPro15,1":
+                gpp = cfg["NVRAM"]["Add"].get("FA4CE28D-B62F-4C99-9CC3-6815686E30F9", {}).get("gpu-power-prefs")
+                if gpp != b"\x01\x00\x00\x00":
+                    raise RuntimeError(f"Missing gpu-power-prefs iGPU routing for {model}: {gpp!r}")
+            final_boot_args = cfg["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"].get("boot-args", "").split()
+            if "-no_compat_check" not in final_boot_args:
+                raise RuntimeError(f"Missing -no_compat_check in boot-args for {model}")
+            arv_patches = [
+                p for p in cfg.get("Booter", {}).get("Patch", [])
+                if p.get("Comment") == "Redirect T2 ARV root-hash manifest to x86legacyap" and p.get("Enabled") is True
+            ]
+            if not arv_patches:
+                raise RuntimeError(f"Missing enabled T2 ARV x86legacyap Booter patch for {model}")
 
             asset_model = model.replace(",", ".")
             zip_name = f"{asset_model}-Diag-EFI.zip"
