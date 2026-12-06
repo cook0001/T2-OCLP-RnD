@@ -6,7 +6,7 @@
 emulate -L zsh
 setopt NULL_GLOB
 
-SCRIPT_VERSION="1.0.4"
+SCRIPT_VERSION="1.0.5"
 SCRIPT_PATH="${0:A}"
 SCRIPT_DIR="${SCRIPT_PATH:h}"
 
@@ -234,9 +234,13 @@ sanitize_text() {
                 line = substr(line, 1, RSTART + RLENGTH - 1) " [REDACTED]"
             }
         }
-        if (index(line, "MLB") > 0 || index(line, "ROM") > 0 || index(line, "SystemUUID") > 0) {
-            if (line ~ /(^|[[:space:]])(MLB|ROM|SystemUUID)[[:space:]]*[:=]/) {
-                if (match(line, /(MLB|ROM|SystemUUID)[[:space:]]*[:=]/)) {
+        if (index(line, "MLB") > 0 || index(line, "ROM") > 0 || index(line, "SystemUUID") > 0 || index(line, "SystemID") > 0 || index(line, "SerialNumber") > 0) {
+            if (line ~ /"(MLB|ROM|SystemUUID|SystemID|SystemSerialNumber|BoardSerialNumber)"[[:space:]]*=/) {
+                gsub(/"(MLB|ROM|SystemUUID|SystemID)"[[:space:]]*=[[:space:]]*<[^>]+>/, "\"\\1\" = <[REDACTED]>", line)
+                gsub(/"(MLB|ROM|SystemUUID|SystemID|SystemSerialNumber|BoardSerialNumber)"[[:space:]]*=[[:space:]]*"[^"]*"/, "\"\\1\" = \"[REDACTED]\"", line)
+            }
+            if (line ~ /(^|[[:space:]])(MLB|ROM|SystemUUID|SystemID)[[:space:]]*[:=]/) {
+                if (match(line, /(MLB|ROM|SystemUUID|SystemID)[[:space:]]*[:=]/)) {
                     line = substr(line, 1, RSTART + RLENGTH - 1) " [REDACTED]"
                 }
             }
@@ -313,7 +317,7 @@ sanitize_plist_xml() {
         in_data = 0
         hex2 = "[0-9A-Fa-f][0-9A-Fa-f]"
         mac_re = hex2 ":" hex2 ":" hex2 ":" hex2 ":" hex2 ":" hex2
-        sensitive_re = "<key>(IOPlatformSerialNumber|IOPlatformUUID|serial-number|system-id|ap-ecid|ApECID|random-seed|SystemSerialNumber|BoardSerialNumber|MLB|ROM|SystemUUID|IOMACAddress|IOEthernetAddress|mac-address|local-mac-address|bluetoothAddress|kUSBSerialNumberString|USB Serial Number|SerialNumber|OCLP-Spoofed-SN|OCLP-Spoofed-MLB|BridgePatcher-Spoofed-SN|BridgePatcher-Spoofed-MLB|fmm-mobileme-token-[^<]*|fmm-computer-name|bluetoothActiveControllerInfo|bluetoothInternalControllerInfo|SSID_STR|BSSID|wifi-ssid)</key>"
+        sensitive_re = "<key>(IOPlatformSerialNumber|IOPlatformUUID|serial-number|system-id|SystemID|ap-ecid|ApECID|random-seed|SystemSerialNumber|BoardSerialNumber|custom_serial_number|custom_board_serial_number|MLB|ROM|SystemUUID|IOMACAddress|IOEthernetAddress|mac-address|local-mac-address|bluetoothAddress|kUSBSerialNumberString|USB Serial Number|SerialNumber|OCLP-Spoofed-SN|OCLP-Spoofed-MLB|BridgePatcher-Spoofed-SN|BridgePatcher-Spoofed-MLB|fmm-mobileme-token-[^<]*|fmm-computer-name|bluetoothActiveControllerInfo|bluetoothInternalControllerInfo|SSID_STR|BSSID|wifi-ssid)</key>"
     }
     in_data {
         if ($0 ~ /<\/data>/) {
@@ -714,6 +718,65 @@ run_privileged_helper() {
         [[ -f "$df" && -r "$df" ]] || continue
         /bin/cp "$df" "$priv_dir/diagnostic_reports/${df:t}" 2>/dev/null || true
     done
+    for df in /Library/Logs/DiagnosticReports/ProxiedDevice-Bridge/*(N.om[1,25]); do
+        [[ -f "$df" && -r "$df" ]] || continue
+        /bin/cp "$df" "$priv_dir/diagnostic_reports/ProxiedDevice-Bridge_${df:t}" 2>/dev/null || true
+    done
+    for df in /private/var/db/PanicReporter/*(N.om[1,15]); do
+        [[ -f "$df" && -r "$df" ]] || continue
+        /bin/cp "$df" "$priv_dir/diagnostic_reports/PanicReporter_${df:t}" 2>/dev/null || true
+    done
+
+    # Unconditional APFS Preboot read-only scan (succeeds even when encrypted Data won't mount)
+    local -a all_pb_devs=()
+    all_pb_devs=(${(f)"$(/usr/sbin/diskutil apfs list 2>/dev/null | /usr/bin/awk '/APFS Volume Disk \(Role\):.*\(Preboot\)/ {print $5}')"})
+    if (( ${#all_pb_devs} > 0 )); then
+        {
+            local pb_d pbi pbm pbp tmp_pbm pb_u pv pbd
+            for pb_d in "${all_pb_devs[@]}"; do
+                [[ "$pb_d" == disk* ]] || continue
+                pbi="$(/usr/sbin/diskutil info "$pb_d" 2>/dev/null || true)"
+                pbm="$(print -r -- "$pbi" | /usr/bin/awk -F': *' '/Mounted:/ {print $2; exit}')"
+                pbp="$(print -r -- "$pbi" | /usr/bin/awk -F': *' '/Mount Point:/ {print $2; exit}')"
+                tmp_pbm=""
+                if [[ "$pbm" != "Yes" || -z "$pbp" || ! -d "$pbp" ]]; then
+                    tmp_pbm="$mnt_root/allpb_${pb_d}"
+                    /bin/mkdir -p "$tmp_pbm"
+                    if /usr/sbin/diskutil mount readOnly nobrowse -mountPoint "$tmp_pbm" "$pb_d" >/dev/null 2>&1; then
+                        temp_mounts+=("$tmp_pbm")
+                        pbp="$tmp_pbm"
+                    else
+                        pbp=""
+                        /bin/rmdir "$tmp_pbm" 2>/dev/null || true
+                        tmp_pbm=""
+                    fi
+                fi
+                if [[ -n "$pbp" && -d "$pbp" ]]; then
+                    for pb_u in "$pbp"/*(/N); do
+                        [[ -d "$pb_u/usr/standalone" || -d "$pb_u/System/Library/CoreServices" ]] || continue
+                        pv="$(plist_read_key "$pb_u/System/Library/CoreServices/SystemVersion.plist" "ProductVersion" || echo "unknown")"
+                        pbd="$(plist_read_key "$pb_u/System/Library/CoreServices/SystemVersion.plist" "ProductBuildVersion" || echo "?")"
+                        print -r -- "--- Preboot Volume: ${pb_u:t} (macOS ${pv} ${pbd}, device ${pb_d}) ---"
+                        typeset -a apb_im4ms=("$pb_u"/usr/standalone/OS.dmg.root_hash.*.im4m(N))
+                        if (( ${#apb_im4ms} > 0 )); then
+                            /bin/ls -la "${apb_im4ms[@]}" 2>&1 || true
+                        else
+                            print -r -- "  (none)"
+                        fi
+                        if [[ -f "$pb_u/System/Library/CoreServices/boot.efi" ]]; then
+                            scan_boot_efi_sbgmfns "$pb_u/System/Library/CoreServices/boot.efi"
+                        fi
+                    done
+                    if [[ -n "$tmp_pbm" ]]; then
+                        /usr/sbin/diskutil unmount "$tmp_pbm" >/dev/null 2>&1 || /usr/sbin/diskutil unmount force "$tmp_pbm" >/dev/null 2>&1 || true
+                        /bin/rmdir "$tmp_pbm" 2>/dev/null || true
+                    fi
+                else
+                    print -r -- "Preboot ${pb_d}: failed to mount read-only"
+                fi
+            done
+        } > "$priv_dir/all_preboot.txt"
+    fi
 
     if [[ -n "$offline_target" && -d "$offline_target" ]]; then
         local data_root="$offline_target"
@@ -735,6 +798,14 @@ run_privileged_helper() {
         for df in "${off_diags[@]}"; do
             [[ -f "$df" && -r "$df" ]] || continue
             /bin/cp "$df" "$priv_dir/offline_diag/${df:t}" 2>/dev/null || true
+        done
+        for df in "$data_root"/Library/Logs/DiagnosticReports/ProxiedDevice-Bridge/*(N.om[1,25]); do
+            [[ -f "$df" && -r "$df" ]] || continue
+            /bin/cp "$df" "$priv_dir/offline_diag/ProxiedDevice-Bridge_${df:t}" 2>/dev/null || true
+        done
+        for df in "$data_root"/private/var/db/PanicReporter/*(N.om[1,15]); do
+            [[ -f "$df" && -r "$df" ]] || continue
+            /bin/cp "$df" "$priv_dir/offline_diag/PanicReporter_${df:t}" 2>/dev/null || true
         done
 
         # Capture offline target Preboot manifests + Preboot boot.efi read-only
@@ -1264,12 +1335,18 @@ collect_hardware() {
     } | sanitize_text > "$STAGE_DIR/hardware/ioreg_audio_net.txt"
 
     {
-        for cls in AppleSEPManager AppleUSBiBridge IOBufferCopyController AppleKeyStore BridgeAudioController BridgeAudioCommunication; do
+        for cls in AppleSEPManager AppleUSBiBridge IOBufferCopyController AppleKeyStore AppleCredentialManager AppleANS2Controller AppleEffaceableNOR AppleEffaceableStorage AppleAPFSContainer BridgeAudioController BridgeAudioCommunication; do
             print -r -- "=== ioreg class: $cls ==="
             /usr/sbin/ioreg -l -w0 -c "$cls" -r 2>&1 || true
             print -r -- ""
         done
     } | sanitize_text > "$STAGE_DIR/hardware/ioreg_t2_bridge.txt"
+
+    local bridge_fw=""
+    bridge_fw="$(/usr/bin/awk '/^iBridge:/ {in_ib=1; next} in_ib && /^[A-Za-z]/ {in_ib=0} in_ib && /Firmware Version:/ {sub(/^.*Firmware Version:[[:space:]]*/, ""); print; exit}' "$STAGE_DIR/hardware/system_profiler.txt" 2>/dev/null || true)"
+    if [[ -n "$bridge_fw" ]]; then
+        print -r -- "iBridge Firmware:    $(sanitize_string "$bridge_fw")" >> "$STAGE_DIR/hardware/hardware_summary.txt"
+    fi
 
     record_section "hardware" "ok" "real_model=$real_model reported=$reported_model"
 }
@@ -1336,8 +1413,15 @@ collect_t2_arv_status() {
         print -r -- "AppleSecureBootPolicy: $sec_policy"
         print -r -- "ApECID:                $ap_ecid_state"
         print -r -- ""
-        print -r -- "=== IODeviceTree:/chosen (ARV & Coprocessor) ==="
+        print -r -- "=== IODeviceTree:/chosen (ARV & Boot) ==="
         /usr/sbin/ioreg -l -w0 -p IODeviceTree -r -n chosen -d 1 2>&1 | /usr/bin/grep -v '"IOProgressBackbuffer"' || true
+        print -r -- ""
+        print -r -- "=== IODeviceTree:/efi/platform (Coprocessor & DataHub) ==="
+        local efi_plat_out coproc_line
+        efi_plat_out="$(/usr/sbin/ioreg -l -w0 -p IODeviceTree -r -n platform -d 1 2>&1 || true)"
+        coproc_line="$(print -r -- "$efi_plat_out" | /usr/bin/awk -F'= ' '/"apple-coprocessor-version"/ {print $2; exit}' | /usr/bin/tr -d ' \t\r' || true)"
+        print -r -- "apple-coprocessor-version: ${coproc_line:-(missing)}"
+        print -r -- "$efi_plat_out"
         print -r -- ""
         print -r -- "=== Live Preboot OS.dmg.root_hash.*.im4m Manifests ==="
         local pb_dir pb_uuid pver pbuild pb_found=0
@@ -1347,7 +1431,7 @@ collect_t2_arv_status() {
             pb_uuid="${pb_dir:t}"
             pver="$(plist_read_key "$pb_dir/System/Library/CoreServices/SystemVersion.plist" "ProductVersion" || echo "unknown")"
             pbuild="$(plist_read_key "$pb_dir/System/Library/CoreServices/SystemVersion.plist" "ProductBuildVersion" || echo "?")"
-            print -r -- "--- Preboot Volume: ${pb_uuid} (macOS ${pver} ${pbuild}) ---"
+            print -r -- "--- Preboot Volume: ${pb_uuid} (macOS ${pver} ${pbd:-$pbuild}) ---"
             pb_im4ms=("$pb_dir"/usr/standalone/OS.dmg.root_hash.*.im4m(N))
             if (( ${#pb_im4ms} > 0 )); then
                 /bin/ls -la "${pb_im4ms[@]}" 2>&1 || true
@@ -1360,12 +1444,55 @@ collect_t2_arv_status() {
             print -r -- "None found under /System/Volumes/Preboot/*"
         fi
         print -r -- ""
+        if [[ -s "$WORK_DIR/privileged/all_preboot.txt" ]]; then
+            print -r -- "=== All APFS Preboot Volumes (Read-Only Scan) ==="
+            /bin/cat "$WORK_DIR/privileged/all_preboot.txt"
+            print -r -- ""
+        fi
+        print -r -- "=== NVRAM aapl,panic-info ==="
+        if /usr/sbin/nvram "7C436110-AB2A-4BBB-A880-FE41995C9F82:aapl,panic-info" >/dev/null 2>&1; then
+            print -r -- "aapl,panic-info: present (see system/aapl_panic_info.txt)"
+        else
+            print -r -- "aapl,panic-info: (not set)"
+        fi
+        print -r -- ""
         print -r -- "=== Read-Only boot.efi SBGMFNS Pattern Check ==="
         scan_boot_efi_sbgmfns "/System/Library/CoreServices/boot.efi"
         for be in /System/Volumes/Preboot/*/System/Library/CoreServices/boot.efi(N); do
             scan_boot_efi_sbgmfns "$be"
         done
     } | sanitize_text > "$STAGE_DIR/system/t2_arv_status.txt"
+
+    local panic_raw
+    panic_raw="$(nvram_get_raw_value "7C436110-AB2A-4BBB-A880-FE41995C9F82:aapl,panic-info" || echo "")"
+    if [[ -n "$panic_raw" ]]; then
+        {
+            print -r -- "=== NVRAM aapl,panic-info ==="
+            if [[ -x "/usr/bin/perl" ]]; then
+                print -rn -- "$panic_raw" | /usr/bin/perl -e '
+                    use strict; use warnings;
+                    local $/; my $in = <STDIN>;
+                    $in =~ s/%([0-9A-Fa-f]{2})/chr(hex($1))/ge;
+                    my $ok = eval { require Compress::Zlib; 1 };
+                    if ($ok) {
+                        for (my $off = 0; $off < length($in) - 2 && $off < 256; $off++) {
+                            if (substr($in, $off, 1) eq "\x78") {
+                                my $out = Compress::Zlib::uncompress(substr($in, $off));
+                                if (defined $out && length($out) > 0) {
+                                    print $out, "\n";
+                                    exit 0;
+                                }
+                            }
+                        }
+                    }
+                    $in =~ s/[^\x20-\x7e\r\n\t]/./g;
+                    print $in, "\n";
+                ' 2>&1 || print -r -- "$panic_raw"
+            else
+                print -r -- "$panic_raw"
+            fi
+        } | sanitize_text > "$STAGE_DIR/system/aapl_panic_info.txt"
+    fi
 }
 
 collect_system_state() {
@@ -1483,9 +1610,14 @@ collect_oclp_state() {
             print -r -- "BridgePatcher-Settings: ${bp_set:-(not set)}"
         fi
         print -r -- ""
-        print -r -- "=== Installed OCLP App Bundles ==="
+        print -r -- "=== Installed OCLP / BridgePatcher App Bundles ==="
         local app_path aver abuild
         for app_path in \
+            "/Applications/BridgePatcher.app" \
+            "/Library/Application Support/albert-mueller/BridgePatcher/BridgePatcher.app" \
+            "$REAL_HOME/Applications/BridgePatcher.app" \
+            "/Applications/OpenCore-Patcher-T2.app" \
+            "/Library/Application Support/albert-mueller/OpenCore-Patcher-T2/OpenCore-Patcher-T2.app" \
             "/Applications/OpenCore-Patcher.app" \
             "/Library/Application Support/Dortania/OpenCore-Patcher.app" \
             "$REAL_HOME/Applications/OpenCore-Patcher.app"
@@ -1497,6 +1629,13 @@ collect_oclp_state() {
             fi
         done
         print -r -- ""
+        print -r -- "=== /System/Library/CoreServices/BridgePatcher.plist ==="
+        if [[ -f "/System/Library/CoreServices/BridgePatcher.plist" ]]; then
+            /usr/bin/plutil -p "/System/Library/CoreServices/BridgePatcher.plist" 2>&1 || true
+        else
+            print -r -- "Not present"
+        fi
+        print -r -- ""
         print -r -- "=== /System/Library/CoreServices/OpenCore-Legacy-Patcher.plist ==="
         if [[ -f "/System/Library/CoreServices/OpenCore-Legacy-Patcher.plist" ]]; then
             /usr/bin/plutil -p "/System/Library/CoreServices/OpenCore-Legacy-Patcher.plist" 2>&1 || true
@@ -1507,6 +1646,9 @@ collect_oclp_state() {
         print -r -- "=== /Library/Developer/KDKs ==="
         /bin/ls -la /Library/Developer/KDKs 2>&1 || true
         print -r -- ""
+        print -r -- "=== /Library/Application Support/albert-mueller ==="
+        /bin/ls -la "/Library/Application Support/albert-mueller" 2>&1 || true
+        print -r -- ""
         print -r -- "=== /Library/Application Support/Dortania ==="
         /bin/ls -la "/Library/Application Support/Dortania" 2>&1 || true
         print -r -- ""
@@ -1514,8 +1656,19 @@ collect_oclp_state() {
         /bin/ls -la "/Library/Application Support/Dortania/MetallibSupportPkg" 2>&1 || true
     } | sanitize_text > "$STAGE_DIR/oclp/oclp_state.txt"
 
+    if [[ -f "/System/Library/CoreServices/BridgePatcher.plist" ]]; then
+        /usr/bin/plutil -convert xml1 -o "$STAGE_DIR/oclp/bridgepatcher_root_patch_manifest.plist" "/System/Library/CoreServices/BridgePatcher.plist" 2>/dev/null || true
+    fi
+
     if [[ -f "/System/Library/CoreServices/OpenCore-Legacy-Patcher.plist" ]]; then
         /usr/bin/plutil -convert xml1 -o "$STAGE_DIR/oclp/root_patch_manifest.plist" "/System/Library/CoreServices/OpenCore-Legacy-Patcher.plist" 2>/dev/null || true
+    fi
+
+    if [[ -f "/Users/Shared/.com.bridgepatcher.bridgepatcher.plist" ]]; then
+        /usr/bin/plutil -convert xml1 -o "$WORK_DIR/bp_global_settings.xml" "/Users/Shared/.com.bridgepatcher.bridgepatcher.plist" 2>/dev/null || true
+        if [[ -f "$WORK_DIR/bp_global_settings.xml" ]]; then
+            sanitize_plist_xml < "$WORK_DIR/bp_global_settings.xml" | sanitize_text > "$STAGE_DIR/oclp/bridgepatcher_global_settings.plist"
+        fi
     fi
 
     if [[ -f "/Users/Shared/.com.dortania.opencore-legacy-patcher.plist" ]]; then
@@ -1527,6 +1680,9 @@ collect_oclp_state() {
 
     typeset -U app_logs
     app_logs=(
+        "$REAL_HOME/Library/Logs/albert-mueller/BridgePatcher"/*.log(N.om[1,10])
+        "$REAL_HOME/Library/Logs/albert-mueller/OpenCore-Patcher-T2"/*.log(N.om[1,5])
+        /Users/Shared/BridgePatcher*.log(N.om[1,5])
         "$REAL_HOME/Library/Logs/Dortania"/OpenCore-Patcher*.log(N.om[1,10])
         "$REAL_HOME/Library/Logs"/OpenCore-Patcher*.log(N.om[1,5])
         /Users/Shared/OpenCore-Patcher*.log(N.om[1,5])
@@ -1645,6 +1801,24 @@ collect_crash_and_var_logs() {
         sanitize_text < "$df" > "$STAGE_DIR/logs/diagnostic_reports/$safe_base"
         ((PANIC_COUNT++))
     done
+    for df in /Library/Logs/DiagnosticReports/ProxiedDevice-Bridge/*(N.om[1,25]); do
+        [[ -f "$df" && -r "$df" ]] || continue
+        base="ProxiedDevice-Bridge_${df:t}"
+        [[ -n "${seen_diag[$base]:-}" ]] && continue
+        seen_diag[$base]=1
+        safe_base="$(sanitize_filename "$base")"
+        sanitize_text < "$df" > "$STAGE_DIR/logs/diagnostic_reports/$safe_base"
+        ((PANIC_COUNT++))
+    done
+    for df in /private/var/db/PanicReporter/*(N.om[1,15]); do
+        [[ -f "$df" && -r "$df" ]] || continue
+        base="PanicReporter_${df:t}"
+        [[ -n "${seen_diag[$base]:-}" ]] && continue
+        seen_diag[$base]=1
+        safe_base="$(sanitize_filename "$base")"
+        sanitize_text < "$df" > "$STAGE_DIR/logs/diagnostic_reports/$safe_base"
+        ((PANIC_COUNT++))
+    done
 
     typeset -A seen_var
     if [[ -d "$WORK_DIR/privileged/var_log" ]]; then
@@ -1734,7 +1908,8 @@ collect_unified_logs() {
         if (index(low, "kernel[") > 0 || index(low, "kextd[") > 0 || index(low, "kmutil[") > 0 ||
             index(low, "amfid[") > 0 || index(low, "com.apple.kext") > 0 || index(low, "amfi") > 0 ||
             index(low, "sandbox") > 0 || index(low, "lilu") > 0 || index(low, "whatevergreen") > 0 ||
-            index(low, "opencore") > 0) {
+            index(low, "opencore") > 0 || index(low, "t2tahoefixup") > 0 || index(low, "t2fixup") > 0 ||
+            index(low, "appleimage4") > 0) {
             print $0 >> fk
         }
         if (index(low, "windowserver[") > 0 || index(low, "skylight") > 0 || index(low, "metal") > 0 ||
@@ -1744,13 +1919,16 @@ collect_unified_logs() {
         }
         if (index(low, "wifi") > 0 || index(low, "airport") > 0 || index(low, "bluetooth") > 0 ||
             index(low, "coreaudio") > 0 || index(low, "io80211") > 0 || index(low, "applesep") > 0 ||
+            index(low, "applekeystore") > 0 || index(low, "applecredentialmanager") > 0 ||
+            index(low, "apfs_keybag") > 0 || index(low, "effacer") > 0 ||
             index(low, "bridge") > 0 || index(low, "nvme") > 0 || index(low, "thunderbolt") > 0 ||
             index(low, "usb") > 0 || index(low, "hda") > 0) {
             print $0 >> fi
         }
-        if (index(low, "opencore") > 0 || index(low, "dortania") > 0 || index(low, "installer[") > 0 ||
-            index(low, "softwareupdated[") > 0 || index(low, "osinstallersetupd[") > 0 ||
-            index(low, "installd[") > 0 || index(low, "kdk") > 0 || index(low, "metallib") > 0) {
+        if (index(low, "opencore") > 0 || index(low, "dortania") > 0 || index(low, "bridgepatcher") > 0 ||
+            index(low, "installer[") > 0 || index(low, "softwareupdated[") > 0 ||
+            index(low, "osinstallersetupd[") > 0 || index(low, "installd[") > 0 ||
+            index(low, "kdk") > 0 || index(low, "metallib") > 0) {
             print $0 >> fo
         }
     }' "$kernel_boot_log" "$full_log" 2>/dev/null || true
@@ -1759,6 +1937,17 @@ collect_unified_logs() {
     full_bytes="$(/usr/bin/stat -f%z "$full_log" 2>/dev/null || echo 0)"
     kern_bytes="$(/usr/bin/stat -f%z "$kernel_boot_log" 2>/dev/null || echo 0)"
     record_section "unified_logs" "ok" "kernel=${boot_win_args[*]} (${kern_bytes}B) full=${full_win_args[*]} (${full_bytes}B)"
+}
+
+collect_t2_boot_signals() {
+    local out="$STAGE_DIR/system/t2_boot_signals.txt"
+    local -a sources=()
+    [[ -s "$STAGE_DIR/system/dmesg.txt" ]] && sources+=("$STAGE_DIR/system/dmesg.txt")
+    [[ -s "$STAGE_DIR/logs/unified_filtered/kernel_full_boot.log" ]] && sources+=("$STAGE_DIR/logs/unified_filtered/kernel_full_boot.log")
+    (( ${#sources} > 0 )) || return 0
+    /usr/bin/grep -Ei \
+        "AppleKeyStore|_sep_enabled|fv_unwrap_media_key|AppleCredentialManager|eosDeviceType|apfs_keybag|EFFACER_service|AppleSEPManager|T2TahoeFixup|t2fixup|AppleImage4|Need authenticator|ENEEDAUTH|root_hash|EB\.RH\.LRH|apple-coprocessor-version" \
+        "${sources[@]}" 2>/dev/null | /usr/bin/head -n 2000 | sanitize_text > "$out" || true
 }
 
 collect_offline_target() {
@@ -1788,6 +1977,13 @@ collect_offline_target() {
         print -r -- "=== Target SystemVersion.plist ==="
         if [[ -f "$sys_root/System/Library/CoreServices/SystemVersion.plist" ]]; then
             /usr/bin/plutil -p "$sys_root/System/Library/CoreServices/SystemVersion.plist" 2>&1 || true
+        else
+            print -r -- "Not found"
+        fi
+        print -r -- ""
+        print -r -- "=== Target BridgePatcher.plist ==="
+        if [[ -f "$sys_root/System/Library/CoreServices/BridgePatcher.plist" ]]; then
+            /usr/bin/plutil -p "$sys_root/System/Library/CoreServices/BridgePatcher.plist" 2>&1 || true
         else
             print -r -- "Not found"
         fi
@@ -1842,8 +2038,19 @@ collect_offline_target() {
         fi
     } | sanitize_text > "$STAGE_DIR/offline_target/target_info.txt"
 
+    if [[ -f "$sys_root/System/Library/CoreServices/BridgePatcher.plist" ]]; then
+        /usr/bin/plutil -convert xml1 -o "$STAGE_DIR/offline_target/bridgepatcher_root_patch_manifest.plist" "$sys_root/System/Library/CoreServices/BridgePatcher.plist" 2>/dev/null || true
+    fi
+
     if [[ -f "$sys_root/System/Library/CoreServices/OpenCore-Legacy-Patcher.plist" ]]; then
         /usr/bin/plutil -convert xml1 -o "$STAGE_DIR/offline_target/root_patch_manifest.plist" "$sys_root/System/Library/CoreServices/OpenCore-Legacy-Patcher.plist" 2>/dev/null || true
+    fi
+
+    if [[ -f "$data_root/Users/Shared/.com.bridgepatcher.bridgepatcher.plist" ]]; then
+        /usr/bin/plutil -convert xml1 -o "$WORK_DIR/off_bp_settings.xml" "$data_root/Users/Shared/.com.bridgepatcher.bridgepatcher.plist" 2>/dev/null || true
+        if [[ -f "$WORK_DIR/off_bp_settings.xml" ]]; then
+            sanitize_plist_xml < "$WORK_DIR/off_bp_settings.xml" | sanitize_text > "$STAGE_DIR/offline_target/bridgepatcher_global_settings.plist"
+        fi
     fi
 
     if [[ -f "$data_root/Users/Shared/.com.dortania.opencore-legacy-patcher.plist" ]]; then
@@ -1855,6 +2062,9 @@ collect_offline_target() {
 
     local off_logs=0 off_diags=0 off_vars=0 f
     typeset -a target_oclp_logs=(
+        "$data_root"/Users/*/Library/Logs/albert-mueller/BridgePatcher/*.log(N.om[1,10])
+        "$data_root"/Users/*/Library/Logs/albert-mueller/OpenCore-Patcher-T2/*.log(N.om[1,5])
+        "$data_root"/Users/Shared/BridgePatcher*.log(N.om[1,5])
         "$data_root"/Users/*/Library/Logs/Dortania/OpenCore-Patcher*.log(N.om[1,10])
         "$data_root"/Users/*/Library/Logs/Dortania/*ocpbp*.log(N.om[1,5])
         "$data_root"/Users/*/Library/Logs/*Bridge*/*.log(N.om[1,4])
@@ -1884,6 +2094,16 @@ collect_offline_target() {
         for f in "${target_diags[@]}"; do
             [[ -f "$f" && -r "$f" ]] || continue
             sanitize_text < "$f" > "$STAGE_DIR/offline_target/diagnostic_reports/$(sanitize_filename "${f:t}")"
+            ((off_diags++))
+        done
+        for f in "$data_root"/Library/Logs/DiagnosticReports/ProxiedDevice-Bridge/*(N.om[1,25]); do
+            [[ -f "$f" && -r "$f" ]] || continue
+            sanitize_text < "$f" > "$STAGE_DIR/offline_target/diagnostic_reports/$(sanitize_filename "ProxiedDevice-Bridge_${f:t}")"
+            ((off_diags++))
+        done
+        for f in "$data_root"/private/var/db/PanicReporter/*(N.om[1,15]); do
+            [[ -f "$f" && -r "$f" ]] || continue
+            sanitize_text < "$f" > "$STAGE_DIR/offline_target/diagnostic_reports/$(sanitize_filename "PanicReporter_${f:t}")"
             ((off_diags++))
         done
     fi
@@ -1925,18 +2145,28 @@ collect_optional_sysdiagnose() {
 
 generate_summary_and_manifest() {
     local real_model reported_model build_model os_ver os_build xnu_rel oclp_nvram oc_nvram
+    local bp_nvram_ver bp_nvram_mod bp_nvram_set bridge_os_ver
     reported_model="$(/usr/sbin/sysctl -n hw.model 2>/dev/null || echo "Unknown")"
     real_model="$(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:oem-product" || echo "")"
     [[ -z "$real_model" ]] && real_model="$reported_model"
-    build_model="$(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:OCLP-Model" || echo "Not set")"
+    build_model="$(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:OCLP-Model" || nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:BridgePatcher-Model" || echo "Not set")"
     os_ver="$(/usr/bin/sw_vers -productVersion 2>/dev/null || echo "Unknown")"
     os_build="$(/usr/bin/sw_vers -buildVersion 2>/dev/null || echo "Unknown")"
     xnu_rel="$(/usr/bin/uname -r 2>/dev/null || echo "Unknown")"
     oclp_nvram="$(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:OCLP-Version" || echo "Not set")"
+    bp_nvram_ver="$(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:BridgePatcher-Version" || echo "")"
+    bp_nvram_mod="$(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:BridgePatcher-Model" || echo "")"
+    bp_nvram_set="$(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:BridgePatcher-Settings" || echo "")"
     oc_nvram="$(nvram_get_clean "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:opencore-version" || echo "Not set")"
+    bridge_os_ver="$(/usr/bin/awk -F'iBridge Firmware:[[:space:]]*' '/^iBridge Firmware:/ {print $2; exit}' "$STAGE_DIR/hardware/hardware_summary.txt" 2>/dev/null || echo "")"
 
     local root_patch_ver="Not patched / unknown"
-    if [[ -f "/System/Library/CoreServices/OpenCore-Legacy-Patcher.plist" ]]; then
+    if [[ -f "/System/Library/CoreServices/BridgePatcher.plist" ]]; then
+        local rpv rpd
+        rpv="$(plist_read_key "/System/Library/CoreServices/BridgePatcher.plist" "BridgePatcher" || echo "unknown")"
+        rpd="$(plist_read_key "/System/Library/CoreServices/BridgePatcher.plist" "Time Patched" || echo "")"
+        root_patch_ver="BridgePatcher ${rpv}${rpd:+ ($rpd)}"
+    elif [[ -f "/System/Library/CoreServices/OpenCore-Legacy-Patcher.plist" ]]; then
         local rpv rpd
         rpv="$(plist_read_key "/System/Library/CoreServices/OpenCore-Legacy-Patcher.plist" "OpenCore Legacy Patcher" || echo "unknown")"
         rpd="$(plist_read_key "/System/Library/CoreServices/OpenCore-Legacy-Patcher.plist" "Time Patched" || echo "")"
@@ -1968,7 +2198,11 @@ generate_summary_and_manifest() {
         print -r -- ""
         print -r -- "- Real Mac Model: \`$real_model\` (Reported SMBIOS: \`$reported_model\`, OCLP Build Model: \`$build_model\`)"
         print -r -- "- macOS: \`$os_ver ($os_build)\` / XNU \`$xnu_rel\`"
+        [[ -n "$bridge_os_ver" ]] && print -r -- "- iBridge Firmware: \`$bridge_os_ver\`"
         print -r -- "- Booted OpenCore: \`$oc_nvram\` | Booted OCLP: \`$oclp_nvram\`"
+        if [[ -n "$bp_nvram_ver" || -n "$bp_nvram_mod" || -n "$bp_nvram_set" ]]; then
+            print -r -- "- BridgePatcher NVRAM: Version=\`${bp_nvram_ver:-(not set)}\`, Model=\`${bp_nvram_mod:-(not set)}\`, Settings=\`${bp_nvram_set:-(not set)}\`"
+        fi
         print -r -- "- Root Patch Status: \`$root_patch_ver\`"
         print -r -- "- SIP: $sip_line"
         print -r -- "- Authenticated Root: $auth_root_line"
@@ -2033,6 +2267,9 @@ generate_summary_and_manifest() {
         print -r -- "    \"macos_build\": \"$(json_escape "$os_build")\","
         print -r -- "    \"xnu_release\": \"$(json_escape "$xnu_rel")\","
         print -r -- "    \"oclp_nvram_version\": \"$(json_escape "$oclp_nvram")\","
+        print -r -- "    \"bridgepatcher_nvram_version\": \"$(json_escape "$bp_nvram_ver")\","
+        print -r -- "    \"bridgepatcher_nvram_model\": \"$(json_escape "$bp_nvram_mod")\","
+        print -r -- "    \"bridge_os_version\": \"$(json_escape "$bridge_os_ver")\","
         print -r -- "    \"opencore_nvram_version\": \"$(json_escape "$oc_nvram")\","
         print -r -- "    \"root_patch_status\": \"$(json_escape "$root_patch_ver")\""
         print -r -- "  },"
@@ -2268,9 +2505,42 @@ main() {
     stamp="$(/bin/date +%Y%m%d-%H%M%S)"
     BUNDLE_NAME="oclp-diag-${model_safe}-${stamp}"
 
+    local recovery_tmp_warn=0
     if [[ -z "$OUT_DIR" ]]; then
         if [[ $IS_RECOVERY -eq 0 && -d "$REAL_HOME/Desktop" && -w "$REAL_HOME/Desktop" ]]; then
             OUT_DIR="$REAL_HOME/Desktop"
+        elif [[ $IS_RECOVERY -eq 1 ]]; then
+            if [[ "$SCRIPT_DIR" == /Volumes/* && "$SCRIPT_DIR" != "/Volumes/macOS Base System"* && -w "$SCRIPT_DIR" ]]; then
+                OUT_DIR="$SCRIPT_DIR"
+            else
+                local -a writable_vols=()
+                local rvol rbase
+                for rvol in /Volumes/*(/N); do
+                    rbase="${rvol:t}"
+                    case "$rbase" in
+                        "macOS Base System"|Update|Preboot|VM|Recovery|"Macintosh HD") continue ;;
+                    esac
+                    [[ -w "$rvol" ]] && writable_vols+=("$rvol")
+                done
+                if (( ${#writable_vols} == 1 )); then
+                    OUT_DIR="${writable_vols[1]}"
+                elif (( ${#writable_vols} > 1 )); then
+                    if [[ $NON_INTERACTIVE -eq 0 ]]; then
+                        local picked_out
+                        picked_out="$(ui_choose_from_list "OCLP Diagnostics (Recovery)" "Select a writable volume to save the diagnostic zip to:" "${writable_vols[@]}")"
+                        OUT_DIR="${picked_out:-${writable_vols[1]}}"
+                    else
+                        OUT_DIR="${writable_vols[1]}"
+                    fi
+                elif [[ -w "$SCRIPT_DIR" ]]; then
+                    OUT_DIR="$SCRIPT_DIR"
+                elif [[ -w "$REAL_HOME" ]]; then
+                    OUT_DIR="$REAL_HOME"
+                else
+                    OUT_DIR="/tmp"
+                    recovery_tmp_warn=1
+                fi
+            fi
         elif [[ -w "$SCRIPT_DIR" ]]; then
             OUT_DIR="$SCRIPT_DIR"
         elif [[ -w "$REAL_HOME" ]]; then
@@ -2294,6 +2564,9 @@ main() {
 
     log_msg "OpenCore Legacy Patcher Diagnostic Collector v${SCRIPT_VERSION}"
     log_msg "Host model: $model_id | Output directory: $OUT_DIR"
+    if [[ $recovery_tmp_warn -eq 1 ]]; then
+        log_warn "RecoveryOS /tmp is a RAM disk and will be wiped on reboot. Copy the zip to a USB drive or re-run with --out /Volumes/<USB>."
+    fi
 
     prompt_issue_context
     prompt_offline_target_if_recovery
@@ -2305,6 +2578,7 @@ main() {
     collect_efi
     collect_crash_and_var_logs
     collect_unified_logs
+    collect_t2_boot_signals
     collect_offline_target
     collect_optional_sysdiagnose
 

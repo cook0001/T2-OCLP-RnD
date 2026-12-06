@@ -34,8 +34,11 @@ Release page: https://github.com/cook0001/T2-OCLP-RnD/releases/tag/t2-volunteer-
 | `MacBookPro15,4` (`Mode 2`) | External USB Debug EFI + collector | [MacBookPro15.4-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookPro15.4-Diag-EFI.zip) |
 | `MacBookPro16,3` (`Mode 2`) | External USB Debug EFI + collector | [MacBookPro16.3-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookPro16.3-Diag-EFI.zip) |
 | `Macmini8,1` (`Mode 2`) | External USB Debug EFI + collector | [Macmini8.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/Macmini8.1-Diag-EFI.zip) |
+| All 10 dropped T2 Macs (`Tahoe Test`) | External USB EFI with open-source `T2TahoeFixup 1.1.0` | [T2-Tahoe-Test-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/T2-Tahoe-Test-EFI.zip) |
 
 `Collect-OCLP-Diagnostics.command` uses only built-in macOS `zsh` and system utilities (no Python, Homebrew, or Xcode Command Line Tools required). If Finder blocks double-clicking the unsigned `.command` file, right-click -> Open, or run `zsh ./Collect-OCLP-Diagnostics.command` in Terminal.
+
+> **Administrator (`sudo`) Privileges:** Full T2 diagnostics require `sudo` / administrator privileges on normal macOS to capture `dmesg` (`t2_boot_signals.txt`), mount and inspect EFI and all APFS `Preboot` volumes read-only (`all_preboot.txt`), copy protected `/var/log` files, and read root-only `ProxiedDevice-Bridge` / `PanicReporter` logs. Approve the admin prompt when asked, pass `--sudo`, or run `sudo zsh ./Collect-OCLP-Diagnostics.command`. (In macOS Recovery Terminal, commands already run as `root`.)
 
 ## Mode 1: Native Hardware and USB Map Capture (Start Here)
 
@@ -46,12 +49,12 @@ Run this on your normal **Sonoma or Sequoia** install. No reboot, no SIP changes
 
    ```sh
    curl -fsSLO https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/Collect-OCLP-Diagnostics.command
-   zsh ./Collect-OCLP-Diagnostics.command
+   sudo zsh ./Collect-OCLP-Diagnostics.command
    ```
 
 3. Follow the brief prompts:
    - Enter your capture mode and any hardware notes (for example, `Mode 1 native Sequoia, all USB ports woken`).
-   - Approving the optional one-time admin prompt allows capturing `dmesg` and read-only EFI inspection; skipping is fine for Mode 1 if you prefer an unprivileged run.
+   - Full capture requires `sudo` / administrator privileges (for `dmesg` boot signals, read-only EFI/Preboot inspection, protected `/var/log`, and `ProxiedDevice-Bridge` / `PanicReporter` logs). Skipping the admin prompt still captures basic unprivileged hardware/USB tables for Mode 1.
    - Skip screenshots or capture/attach anything relevant.
 4. Upload all generated `oclp-diag-*.zip` files written to your Desktop (revealed in Finder when done). If the archive exceeds 24 MB, the collector automatically splits it into 2–3 GitHub-uploadable `.zip` parts.
 
@@ -77,20 +80,35 @@ By default, T2 Macs block booting `EFI Boot` from external USB drives:
 
 1. Prepare a **spare USB flash drive or external USB SSD** formatted as **GPT / FAT32** (or use an external macOS Tahoe installer USB whose EFI partition you want to test with).
 2. Extract `<Model>-Diag-EFI.zip` for your Mac and copy the `EFI` folder onto the **USB drive's `EFI` partition** (never onto your internal disk).
-   - This config uses OpenCore DEBUG (`Target=0x43`, `DisplayLevel=0x80000042`), `LauncherOption=Disabled` and `NVRAM WriteFlash=False` (so your internal disk boot order and NVRAM stay untouched), `APFS HideVerbose=False` (so early `boot.efi` messages remain visible), verbose `-v`, `-no_compat_check`, `-liludbgall liludump=90`, `DebugEnhancer.kext`, `SecureBootModel=Disabled`, neutral serial settings, `gpu-power-prefs` iGPU routing on `MacBookPro15,1`, and the `x86legacyap` `Booter -> Patch` for Tahoe APFS root-hash manifest lookups.
+   - This config uses OpenCore DEBUG (`Target=0x43`, `DisplayLevel=0x80000042`), `LauncherOption=Disabled` and `NVRAM WriteFlash=False` (so your internal disk boot order and NVRAM stay untouched), `APFS HideVerbose=False` (so early `boot.efi` messages remain visible), verbose `-v`, `msgbuf=1048576` (1 MB kernel `dmesg` buffer so early `AppleKeyStore` / SEP lines stay intact), `-no_compat_check`, `-liludbgall liludump=90`, `DebugEnhancer.kext`, `SecureBootModel=Disabled`, `ProtocolOverrides -> DataHub=False` and `UpdateSMBIOS=False` (preserving `apple-coprocessor-version = 0x20000` for T2 SEP keybag unwrapping), `gpu-power-prefs` iGPU routing on `MacBookPro15,1`, and the `x86legacyap` `Booter -> Patch` for Tahoe APFS root-hash manifest lookups.
 3. Reboot holding **`Option` (`Alt`)**, select **`EFI Boot`**, and attempt booting your **external Tahoe installer or external test volume**.
 4. If macOS kernel panics or hangs after OpenCore hands off to the kernel, **take a clear photo of the screen** showing the panic backtrace (`AppleSEPManager`, `AppleKeyStore`, `IOBufferCopyController`, `AppleCredentialManager`, etc.).
-5. Reboot back into your normal internal macOS install with the test USB still plugged in, then run `Collect-OCLP-Diagnostics.command`:
-   - Approve the optional admin prompt so the collector automatically mounts the USB drive's EFI partition read-only (`nobrowse`), copies `opencore-*.txt`, `Lilu_*.txt`, and sanitized `config.plist`, and unmounts it cleanly.
-   - Or, if you skip elevation, mount the USB EFI partition manually (`diskutil list external` -> `sudo diskutil mount diskXs1`) and pass `--efi /Volumes/EFI`.
-   - Attach your verbose panic screen photo during the screenshot prompt (or pass `--attach ~/Desktop/panic_photo.jpg`).
-6. Upload all generated `oclp-diag-*.zip` files.
+5. **If internal APFS volumes fail to mount or Tahoe panics before userspace**, reboot into **macOS Recovery** through the same USB `EFI Boot` (`Option` -> `EFI Boot` -> Recovery), open **Utilities -> Terminal**, and run:
+
+   ```sh
+   zsh /Volumes/<USB>/Collect-OCLP-Diagnostics.command --out /Volumes/<USB>
+   ```
+
+   Running the collector (`v1.0.5+`) from RecoveryOS captures early `dmesg` (`AppleKeyStore _sep_enabled`, `AppleCredentialManager eosDeviceType`), `IODeviceTree:/efi/platform` (`apple-coprocessor-version`), NVRAM `aapl,panic-info`, read-only scans of all APFS `Preboot` `.im4m` manifests (even when the encrypted Data volume cannot mount), `ProxiedDevice-Bridge` / `PanicReporter` logs, and the USB's `opencore-*.txt` + `config.plist` onto your USB drive in one pass.
+6. Otherwise, reboot back into your normal internal macOS install with the test USB still plugged in, run `Collect-OCLP-Diagnostics.command`, approve the optional admin prompt (or pass `--efi /Volumes/EFI`), attach any panic screen photo, and upload all generated `oclp-diag-*.zip` files.
+
+## Testing Open-Source `T2TahoeFixup 1.1.0` (`T2-Tahoe-Test-EFI.zip`)
+
+`T2-Tahoe-Test-EFI.zip` is a standalone external-USB DEBUG OpenCore profile bundling the open-source BSD-3-Clause `T2TahoeFixup 1.1.0` kext (`MinKernel=25.0.0`, `-t2dbg`, `msgbuf=1048576`) without `RestrictEvents.kext`, paired with the `x86legacyap` `Booter -> Patch` and native DataHub/SMBIOS preservation (`ProtocolOverrides -> DataHub=False`, `UpdateSMBIOS=False`, `Automatic=False`).
+
+1. Format a spare USB drive as **GPT / FAT32** and copy the `EFI` folder from `T2-Tahoe-Test-EFI.zip` onto its `EFI` partition (along with `Collect-OCLP-Diagnostics.command`).
+2. **Model-specific overrides** (included in `Model-Overrides/` inside the zip):
+   - `MacBookPro15,1`: replace `EFI/OC/config.plist` with `Model-Overrides/MacBookPro15.1-config.plist` (adds iGPU `gpu-power-prefs`).
+   - `iMacPro1,1`: replace `EFI/OC/config.plist` with `Model-Overrides/iMacPro1.1-config.plist` (enables `IOS3XeFamily.kext`).
+   - All other dropped T2 models (`Macmini8,1`, `MacBookAir8,1/8,2/9,1`, `MacBookPro15,2/15,3/15,4/16,3`): use the default `EFI/OC/config.plist` directly.
+3. Boot via **`Option` -> `EFI Boot`** into a **Tahoe installer, Tahoe Recovery, or external test Tahoe install**.
+4. Capture diagnostics afterward (inside Tahoe if it reaches desktop, or inside Tahoe Recovery booted through the same USB EFI via `zsh /Volumes/<USB>/Collect-OCLP-Diagnostics.command --out /Volumes/<USB>`) so `t2_boot_signals.txt`, `dmesg`, `IODeviceTree:/efi/platform`, and `Lilu_*.txt` confirm `T2TahoeFixup` activation and `AppleKeyStore` `_sep_enabled=1`.
 
 ## Mode 3: Working or Test `BridgePatcher` Reference Capture
 
 If you have already booted or tested **BridgePatcher** (or another Tahoe T2 boot setup) on an external test volume:
 
-1. Run `Collect-OCLP-Diagnostics.command` and approve the optional admin prompt so the collector captures your EFI partition read-only (or mount it manually and pass `--efi /Volumes/EFI`).
+1. Run `Collect-OCLP-Diagnostics.command` with `sudo` / administrator privileges (`sudo zsh ./Collect-OCLP-Diagnostics.command` or approve the admin prompt) so the collector captures your EFI partition and all APFS `Preboot` volumes read-only along with `dmesg`, protected `/var/log`, and `ProxiedDevice-Bridge` / `PanicReporter` logs (or mount the EFI manually and pass `--efi /Volumes/EFI`).
 2. If capturing an unbootable external test volume from macOS Recovery or another macOS install, pass `--target "/Volumes/<TestVolume>"` so target-volume `SystemVersion.plist`, `/Library/Extensions`, KDKs, panics, and logs are included too.
 3. Upload the generated `oclp-diag-*.zip` file(s). It captures:
    - Sanitized `EFI/OC/config.plist` (`ACPI->Add`, `Kernel->Block/Patch/Add`, `NVRAM boot-args`, `SecureBootModel`) and kext version inventory

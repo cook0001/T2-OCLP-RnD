@@ -351,6 +351,14 @@ class TestTriageBundleCLI(unittest.TestCase):
             with self.triage.BundleReader([clean_dir]) as clean_bundle:
                 self.assertEqual(self.triage.audit_redaction(clean_bundle), [])
 
+            (leaky_dir / "system/t2_arv_status.txt").write_text(
+                '      "MLB" = <43303254455354>\n      "SystemID" = <112233445566>\n',
+                encoding="utf-8",
+            )
+            (leaky_dir / "oclp/bridgepatcher_global_settings.plist").write_text(
+                "<plist><dict><key>custom_serial_number</key><string>C02LEAK999</string></dict></plist>\n",
+                encoding="utf-8",
+            )
             with self.triage.BundleReader([leaky_dir]) as leaky_bundle:
                 findings = self.triage.audit_redaction(leaky_bundle)
                 rules = {f["rule"] for f in findings}
@@ -361,6 +369,8 @@ class TestTriageBundleCLI(unittest.TestCase):
                 self.assertIn("ap_ecid", rules)
                 self.assertIn("email", rules)
                 self.assertIn("user_home_path", rules)
+                self.assertIn("ioreg_mlb_rom", rules)
+                self.assertIn("custom_serial", rules)
 
     def test_t2_arv_triage_warnings_and_clean_pass(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -567,6 +577,148 @@ class TestTriageBundleCLI(unittest.TestCase):
             self.assertNotIn("headless_igpu_override", fixed_codes)
             self.assertNotIn("t2tahoefixup_minkernel_too_low", fixed_codes)
 
+    def test_t2_sep_datahub_smbios_and_t2tahoefixup_110_checks(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            bundle_dir = _build_synthetic_bundle(td_path)
+            manifest = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
+            manifest["host"]["real_model"] = "Macmini8,1"
+            manifest["host"]["reported_model"] = "Macmini8,1"
+            manifest["host"]["macos_version"] = "26.7.3"
+            manifest["host"]["xnu_release"] = "25.4.0"
+            manifest["host"]["bridge_os_version"] = "24.16.6005.0.0,0"
+            (bundle_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+            # Case 1: Clean T2TahoeFixup 1.1.0 + DataHub=False + apple-coprocessor-version=<00000200> + All Preboot scan
+            (bundle_dir / "system/t2_arv_status.txt").write_text(
+                "=== T2 Secure Boot & HardwareModel NVRAM (94B73556-2197-4702-82A8-3E1337DAFBFB) ===\n"
+                "HardwareModel:         j174ap\n"
+                "BridgeOSHardwareModel: j174ap\n"
+                "AppleSecureBootPolicy: 0 (%00)\n"
+                "ApECID:                present ([REDACTED])\n"
+                "=== IODeviceTree:/chosen (ARV & Boot) ===\n"
+                '      "apfs-preboot-uuid" = <"11111111-2222-3333-4444-555555555555">\n'
+                "=== IODeviceTree:/efi/platform (Coprocessor & DataHub) ===\n"
+                "apple-coprocessor-version: <00000200>\n"
+                '      "apple-coprocessor-version" = <00000200>\n'
+                "=== All APFS Preboot Volumes (Read-Only Scan) ===\n"
+                "--- Preboot Volume: 11111111-2222-3333-4444-555555555555 (macOS 26.7.3 25G123, device disk1s2) ---\n"
+                "-rw-r--r-- 1 root wheel 3658 Dec  6 10:00 /tmp/pb/usr/standalone/OS.dmg.root_hash.j174ap.im4m\n"
+                "/tmp/pb/System/Library/CoreServices/boot.efi: matches=1 offsets=0x19a8\n",
+                encoding="utf-8",
+            )
+            (bundle_dir / "oclp/bridgepatcher_global_settings.plist").write_bytes(
+                plistlib.dumps({"serial_settings": "None", "t2_installer_workaround": False})
+            )
+            import zlib
+            compressed_panic = zlib.compress(b"panic(cpu 0): test nvram panic info line\n")
+            (bundle_dir / "system/nvram.txt").write_text(
+                "7C436110-AB2A-4BBB-A880-FE41995C9F82:aapl,panic-info\t"
+                + "".join(f"%{b:02x}" for b in compressed_panic)
+                + "\n",
+                encoding="utf-8",
+            )
+
+            cfg = plistlib.loads((bundle_dir / "efi/esp_disk0s1/config.plist").read_bytes())
+            cfg["PlatformInfo"]["Automatic"] = False
+            cfg["PlatformInfo"]["UpdateDataHub"] = False
+            cfg["PlatformInfo"]["Generic"]["SystemProductName"] = "Macmini8,1"
+            cfg["UEFI"] = {"ProtocolOverrides": {"DataHub": False}}
+            cfg["Booter"] = {"Patch": [{"Comment": "Redirect T2 ARV root-hash manifest to x86legacyap", "Enabled": True}]}
+            cfg["Kernel"]["Add"] = [
+                {"BundlePath": "Lilu.kext", "Enabled": True},
+                {"BundlePath": "T2TahoeFixup.kext", "MinKernel": "25.0.0", "Enabled": True},
+            ]
+            (bundle_dir / "efi/esp_disk0s1/config.plist").write_bytes(plistlib.dumps(cfg))
+            (bundle_dir / "efi/esp_disk0s1/inventory.txt").write_text(
+                "=== Kexts & Versions ===\n"
+                "  Lilu.kext | 1.7.2 | as.vit9696.Lilu\n"
+                "  T2TahoeFixup.kext | 1.1.0 | org.bridgepatcher.T2TahoeFixup\n",
+                encoding="utf-8",
+            )
+
+            with self.triage.BundleReader([bundle_dir]) as b:
+                report = self.triage.build_triage_report(b)
+            self.assertEqual(report["t2_arv"]["warnings"], [])
+            self.assertEqual(report["t2_arv"]["bridge_os_version"], "24.16.6005.0.0,0")
+            self.assertEqual(report["patcher_settings"].get("serial_settings"), "None")
+            self.assertIn("test nvram panic info line", report["nvram_panic_info"])
+            self.assertIn(
+                "OS.dmg.root_hash.j174ap.im4m",
+                report["t2_arv"]["preboot_volumes"]["11111111-2222-3333-4444-555555555555"]["manifests"],
+            )
+
+            # Case 2: DataHub override + missing coprocessor version + empty SystemProductName + _sep_enabled=0 + 1.0.26 workaround
+            (bundle_dir / "system/t2_arv_status.txt").write_text(
+                "=== T2 Secure Boot & HardwareModel NVRAM (94B73556-2197-4702-82A8-3E1337DAFBFB) ===\n"
+                "HardwareModel:         j174ap\n"
+                "AppleSecureBootPolicy: 0 (%00)\n"
+                "=== IODeviceTree:/efi/platform (Coprocessor & DataHub) ===\n"
+                "apple-coprocessor-version: (missing)\n",
+                encoding="utf-8",
+            )
+            (bundle_dir / "system/t2_boot_signals.txt").write_text(
+                "[    0.639203]: AppleCredentialManager: initImpl: eosDeviceType=0, useOptionalSEP=NO.\n"
+                '[    0.639662]: "AppleKeyStore":pid:0,:513: _sep_enabled = 0\n'
+                "[  127.475655]: _aks_unwrap_media_noclass:141: AKS fv_unwrap_media_key failed (aks_id = 0)\n",
+                encoding="utf-8",
+            )
+            cfg["UEFI"]["ProtocolOverrides"]["DataHub"] = True
+            cfg["PlatformInfo"]["Automatic"] = True
+            cfg["PlatformInfo"]["Generic"]["SystemProductName"] = ""
+            cfg["Kernel"]["Patch"] = [
+                {"Identifier": "com.apple.security.AppleImage4", "Comment": "Temporary T2TahoeFixup 1.0.26 ARV workaround", "Enabled": True}
+            ]
+            (bundle_dir / "efi/esp_disk0s1/config.plist").write_bytes(plistlib.dumps(cfg))
+            (bundle_dir / "efi/esp_disk0s1/inventory.txt").write_text(
+                "=== Kexts & Versions ===\n"
+                "  Lilu.kext | 1.7.2 | as.vit9696.Lilu\n"
+                "  T2TahoeFixup.kext | 1.0.26 | org.bridgepatcher.T2TahoeFixup\n",
+                encoding="utf-8",
+            )
+
+            with self.triage.BundleReader([bundle_dir]) as b:
+                report2 = self.triage.build_triage_report(b)
+            codes2 = {w["code"]: w["severity"] for w in report2["t2_arv"]["warnings"]}
+            self.assertEqual(codes2.get("t2_datahub_override_wipes_sep"), "error")
+            self.assertEqual(codes2.get("missing_coprocessor_version"), "error")
+            self.assertEqual(codes2.get("aks_sep_disabled"), "error")
+            self.assertEqual(codes2.get("empty_smbios_with_automatic"), "error")
+            self.assertEqual(codes2.get("t2tahoefixup_img4_workaround_active"), "info")
+            self.assertNotIn("t2tahoefixup_img4_hook_risk", codes2)
+            self.assertTrue(report2["t2_arv"]["sep_signals"])
+
+            text_report2 = self.triage.render_text_report(report2)
+            self.assertIn("ProtocolOverrides.DataHub=True", text_report2)
+            self.assertIn("iBridge Firmware: 24.16.6005.0.0,0", text_report2)
+            self.assertIn("t2_datahub_override_wipes_sep", text_report2)
+
+    def test_coprocessor_version_fallback_from_ioreg_devicetree_plist(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            bundle_dir = _build_synthetic_bundle(td_path)
+            manifest = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
+            manifest["host"]["real_model"] = "Macmini8,1"
+            manifest["host"]["reported_model"] = "Macmini8,1"
+            (bundle_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+            dt_tree = [
+                {
+                    "IORegistryEntryName": "efi",
+                    "IORegistryEntryChildren": [
+                        {
+                            "IORegistryEntryName": "platform",
+                            "apple-coprocessor-version": (0x20000).to_bytes(4, "little"),
+                        }
+                    ],
+                }
+            ]
+            (bundle_dir / "hardware/ioreg_devicetree.plist").write_bytes(plistlib.dumps(dt_tree))
+            with self.triage.BundleReader([bundle_dir]) as b:
+                report = self.triage.build_triage_report(b)
+            self.assertEqual(report["t2_arv"]["apple_coprocessor_version"], "<00000200>")
+            self.assertFalse(any(w["code"] == "missing_coprocessor_version" for w in report["t2_arv"]["warnings"]))
+
 
 @unittest.skipUnless(sys.platform == "darwin", "Collector script tests require macOS zsh and system utilities")
 class TestCollectorScriptMacOS(unittest.TestCase):
@@ -644,6 +796,29 @@ class TestCollectorScriptMacOS(unittest.TestCase):
             (mock_target / "System/Library/CoreServices/OpenCore-Legacy-Patcher.plist").write_bytes(
                 plistlib.dumps({"OpenCore Legacy Patcher": "3.0.0", "AMD Legacy GCN": True})
             )
+            (mock_target / "System/Library/CoreServices/BridgePatcher.plist").write_bytes(
+                plistlib.dumps({"BridgePatcher": "4.0.0", "Intel Skylake": True})
+            )
+            (mock_target / "Users/Shared").mkdir(parents=True)
+            (mock_target / "Users/Shared/.com.bridgepatcher.bridgepatcher.plist").write_bytes(
+                plistlib.dumps(
+                    {
+                        "serial_settings": "None",
+                        "custom_serial_number": "C02CUSTOMLEAK",
+                        "custom_board_serial_number": "C02CUSTOMMLBLEAK1",
+                    }
+                )
+            )
+            (mock_target / "Library/Logs/DiagnosticReports/ProxiedDevice-Bridge").mkdir(parents=True)
+            (mock_target / "Library/Logs/DiagnosticReports/ProxiedDevice-Bridge/ResetCounter-mock.ips").write_text(
+                "BridgeOS reset counter test\n",
+                encoding="utf-8",
+            )
+            (mock_target / "private/var/db/PanicReporter").mkdir(parents=True)
+            (mock_target / "private/var/db/PanicReporter/panic-mock.ips").write_text(
+                "PanicReporter mock\n",
+                encoding="utf-8",
+            )
             (mock_target / "Users/testvictim/Library/Logs/Dortania/OpenCore-Patcher_3.0.0.log").write_text(
                 "ERROR Failed to mount /Users/testvictim/Downloads/KDK.pkg\n"
                 "Serial Number (system): C02VICTIMSERIAL\n"
@@ -713,7 +888,7 @@ class TestCollectorScriptMacOS(unittest.TestCase):
             with self.triage.BundleReader(zips) as bundle:
                 manifest = json.loads(bundle.read_text("manifest.json"))
                 self.assertEqual(manifest["schema_version"], 1)
-                self.assertEqual(manifest["collector_version"], "1.0.4")
+                self.assertEqual(manifest["collector_version"], "1.0.5")
                 self.assertEqual(manifest["issue"]["stage"], "Booting macOS (pre-login / kernel panic)")
                 self.assertNotIn("testvictim", manifest["issue"]["note"])
                 self.assertIn("[REDACTED_EMAIL]", manifest["issue"]["note"])
@@ -753,7 +928,9 @@ class TestCollectorScriptMacOS(unittest.TestCase):
 
                 t2_arv_txt = bundle.read_text("system/t2_arv_status.txt")
                 self.assertIn("=== T2 Secure Boot & HardwareModel NVRAM", t2_arv_txt)
-                self.assertIn("=== IODeviceTree:/chosen (ARV & Coprocessor) ===", t2_arv_txt)
+                self.assertIn("=== IODeviceTree:/chosen (ARV & Boot) ===", t2_arv_txt)
+                self.assertIn("=== IODeviceTree:/efi/platform (Coprocessor & DataHub) ===", t2_arv_txt)
+                self.assertIn("apple-coprocessor-version:", t2_arv_txt)
                 self.assertIn("=== Live Preboot OS.dmg.root_hash.*.im4m Manifests ===", t2_arv_txt)
                 self.assertIn("=== Read-Only boot.efi SBGMFNS Pattern Check ===", t2_arv_txt)
                 if Path("/System/Library/CoreServices/boot.efi").is_file():
@@ -761,10 +938,20 @@ class TestCollectorScriptMacOS(unittest.TestCase):
 
                 t2_ioreg = bundle.read_text("hardware/ioreg_t2_bridge.txt")
                 self.assertIn("=== ioreg class: BridgeAudioCommunication ===", t2_ioreg)
+                self.assertIn("=== ioreg class: AppleCredentialManager ===", t2_ioreg)
 
                 off_diag_files = [Path(f).name for f in bundle.list_files("offline_target/diagnostic_reports/")]
                 self.assertIn("BridgeOS-mock.log", off_diag_files)
                 self.assertIn("SEP-mock.log", off_diag_files)
+                self.assertIn("ProxiedDevice-Bridge_ResetCounter-mock.ips", off_diag_files)
+                self.assertIn("PanicReporter_panic-mock.ips", off_diag_files)
+
+                bp_settings = bundle.read_plist("offline_target/bridgepatcher_global_settings.plist")
+                self.assertIsInstance(bp_settings, dict)
+                self.assertEqual(bp_settings.get("serial_settings"), "None")
+                self.assertEqual(bp_settings.get("custom_serial_number"), "[REDACTED]")
+                self.assertEqual(bp_settings.get("custom_board_serial_number"), "[REDACTED]")
+                self.assertIsNotNone(bundle.read_plist("offline_target/bridgepatcher_root_patch_manifest.plist"))
 
                 # Verify offline target redaction preserved /Users/Shared while scrubbing secrets
                 off_log = bundle.read_text("offline_target/oclp_logs/OpenCore-Patcher_3.0.0.log")

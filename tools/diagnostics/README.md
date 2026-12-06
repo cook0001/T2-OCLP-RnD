@@ -17,7 +17,7 @@ Read-only diagnostic bundle collector for troubleshooting OpenCore Legacy Patche
 
 2. Follow the brief prompts:
    - Issue stage and optional short description (written to `SUMMARY.md` inside the archive).
-   - Optional one-time administrator prompt. Approving lets the script mount unmounted EFI partitions read-only (`nobrowse`, unmounted immediately afterward), read `dmesg`, and copy protected `/var/log` files. Skipping still captures hardware specs, OCLP logs, crash reports, and Unified Logs.
+   - Administrator (`sudo`) privilege prompt: full T2 capture requires `sudo` / administrator privileges on normal macOS to mount unmounted EFI and all APFS `Preboot` partitions read-only (`nobrowse`, unmounted immediately afterward), read `dmesg` (`t2_boot_signals.txt`), copy protected `/var/log` files, and read root-only `ProxiedDevice-Bridge` / `PanicReporter` logs. Pass `--sudo` or run `sudo zsh ./Collect-OCLP-Diagnostics.command` to elevate up front; skipping still captures unprivileged hardware specs, OCLP logs, user crash reports, and Unified Logs.
    - Optional screenshot step: capture all displays, select a specific window or region, attach existing screenshots or phone photos (for example, a verbose boot panic screen), or skip.
      On macOS 10.15+, capturing windows belonging to other apps requires Screen Recording permission for Terminal in System Settings -> Privacy & Security. If only your desktop wallpaper appears, grant access or choose the attach-existing-file option.
 
@@ -31,7 +31,7 @@ If macOS will not boot, open Terminal in macOS Recovery and run the script from 
 zsh /Volumes/MyUSB/Collect-OCLP-Diagnostics.command --out /Volumes/MyUSB
 ```
 
-In RecoveryOS, the collector skips GUI dialogs and screenshots, runs in Terminal, and prompts to select an installed macOS volume under `/Volumes/` (or pass `--target "/Volumes/Macintosh HD"` directly).
+In RecoveryOS, Terminal already runs as `root` (`sudo` is not needed), and the collector skips GUI dialogs and screenshots, runs in Terminal, saves automatically to the USB/script volume (or prompts for a writable volume under `/Volumes/`), and prompts to select an installed macOS volume under `/Volumes/` (or pass `--target "/Volumes/Macintosh HD"` directly). All APFS `Preboot` volumes are scanned read-only even if encrypted internal Data volumes cannot mount.
 
 ### Common CLI Options
 
@@ -59,8 +59,8 @@ Run `zsh ./Collect-OCLP-Diagnostics.command --help` for all flags.
 
 - `SUMMARY.md` and `manifest.json`: system snapshot, user-reported stage/note, section statuses, and a paste-ready GitHub issue snippet.
 - `hardware/`: `hardware_summary.txt`, `sysctl.txt`, full `system_profiler.txt`, and sanitized IORegistry XML/text dumps (`IOPCIDevice`, `IODeviceTree`, `AppleUSBXHCIPCI`/`AppleUSBXHCI`/`AppleUSBHostController`/`IOUSBHostDevice`, graphics/display, audio/network, and T2/Bridge services including `BridgeAudioCommunication`).
-- `system/`: OS version, SIP, Authenticated Root, FileVault, Gatekeeper, `nvram -p`, `t2_arv_status.txt` (T2 `HardwareModel`/`AppleSecureBootPolicy` NVRAM with `ApECID` redacted, `IODeviceTree:/chosen`, live Preboot `OS.dmg.root_hash.*.im4m` manifest list, and read-only `boot.efi` `SBGMFNS` pattern match check), `pmset`, `diskutil list`/`apfs list`/snapshots, loaded kexts, `/Library/Extensions`, launch items, and `dmesg` (when elevated).
-- `oclp/`: booted OpenCore/OCLP NVRAM state, installed app versions, `/System/Library/CoreServices/OpenCore-Legacy-Patcher.plist`, KDK and Metallib inventory, sanitized global settings, and recent `OpenCore-Patcher_*.log` / `BridgePatcher` logs.
+- `system/`: OS version, SIP, Authenticated Root, FileVault, Gatekeeper, `nvram -p`, `t2_arv_status.txt` (T2 `HardwareModel`/`AppleSecureBootPolicy` NVRAM with `ApECID` redacted, `IODeviceTree:/chosen`, `IODeviceTree:/efi/platform` with `apple-coprocessor-version`, live and read-only all-APFS `Preboot` `OS.dmg.root_hash.*.im4m` manifests, `aapl,panic-info` presence, and `boot.efi` `SBGMFNS` pattern match check), `aapl_panic_info.txt` (decoded NVRAM panic info when present), `t2_boot_signals.txt` (filtered `AppleKeyStore`, `AppleCredentialManager`, `AppleSEPManager`, `apfs_keybag`, `EFFACER_service`, and `T2TahoeFixup` lines from `dmesg` and kernel boot logs), `pmset`, `diskutil list`/`apfs list`/snapshots, loaded kexts, `/Library/Extensions`, launch items, and `dmesg` (when elevated).
+- `oclp/`: booted OpenCore/OCLP/BridgePatcher NVRAM state, installed app versions (`BridgePatcher.app`, `OpenCore-Patcher-T2.app`, `OpenCore-Patcher.app`), `/System/Library/CoreServices/BridgePatcher.plist` and `OpenCore-Legacy-Patcher.plist`, KDK and Metallib inventory, sanitized global settings (`.com.bridgepatcher.bridgepatcher.plist` and `.com.dortania.opencore-legacy-patcher.plist`), and recent patcher logs.
 - `efi/`: sanitized `EFI/OC/config.plist`, ACPI/Drivers/Tools/Kexts inventory with kext versions, and `opencore-*.txt` / `Lilu_*.txt` logs from mounted or temporarily read-only-mounted EFI partitions.
 - `logs/`: recent kernel panics (`.panic`, `.ips`), `*Bridge*`/`*SEP*` diagnostic reports, `.gpuRestart`, crash reports, `/var/log/{install,system,wifi,fsck_apfs}.log`, full-boot kernel Unified Log (`kernel_full_boot.log`), subsystem-filtered slices (`kernel_and_kexts`, `graphics_and_metal`, `hardware_io`, `oclp_and_installer`), and the full unfiltered Unified Log (default last 3h, configurable via `--log-window`, plain text).
 - `offline_target/` (optional): target volume `SystemVersion.plist`, root patch manifest, OCLP logs, crash reports, and `/var/log`.

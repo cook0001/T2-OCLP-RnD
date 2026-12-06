@@ -2,11 +2,14 @@
 """Maintainer triage CLI for OpenCore Legacy Patcher diagnostic bundles."""
 
 import argparse
+import base64
 import json
 import plistlib
 import re
 import sys
+import urllib.parse
 import zipfile
+import zlib
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
@@ -44,6 +47,8 @@ REDACTION_AUDIT_PATTERNS = [
     ("hardware_uuid", re.compile(r"(?:Hardware UUID|Provisioning UDID|Platform UUID):\s*(?!\[REDACTED\])[0-9A-Fa-f-]{32,}")),
     ("ioplatform_serial", re.compile(r"<key>IOPlatformSerialNumber</key>\s*<string>(?!\[REDACTED\])[^<]+</string>")),
     ("ioplatform_uuid", re.compile(r"<key>IOPlatformUUID</key>\s*<string>(?!\[REDACTED\])[^<]+</string>")),
+    ("custom_serial", re.compile(r"<key>custom_(?:serial_number|board_serial_number)</key>\s*<string>(?!\[REDACTED\])[^<]+</string>")),
+    ("ioreg_mlb_rom", re.compile(r'"(?:MLB|ROM|SystemUUID|SystemID)"\s*=\s*<(?!\[REDACTED\])[0-9A-Fa-f ]+>')),
     ("ap_ecid", re.compile(r"(?:ApECID|\"ap-ecid\")\s*[:=\t]\s*(?!\[REDACTED\]|present\b|\(not set\)|<data></data>)[0-9A-Fa-f<]{6,}")),
     ("mac_address", re.compile(r"\b(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b")),
     ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9][A-Za-z0-9-]*\.[A-Za-z0-9.-]*[A-Za-z]{2,}\b")),
@@ -55,7 +60,17 @@ OCLP_ERROR_RE = re.compile(
 )
 
 SYSTEM_SIGNAL_RE = re.compile(
-    r"(panic\(cpu|GPU Reset|GPU Hang|WindowServer.*\b(?:crash|fault|abort|timeout)\b|AMFI.*\b(?:kill|reject|invalid)\b|Code Signature Invalid|IO80211.*\b(?:fail|error|timeout)\b|kdk.*\b(?:fail|error|missing)\b|Sandbox:.*deny|(?:AppleSEP|IOBufferCopyController|AppleUSBiBridge|BridgeAudio).*\b(?:fail|error|panic|timeout)\b|EB\.RH\.LRH|EB\.BST\.FBS\|!\]|Need authenticator|ENEEDAUTH|global payload bytes pointer is NULL|OS\.dmg\.root_hash|authenticate_efi_forwarded_roothash|apfs_find_named_root_snapshot_xid)",
+    r"(panic\(cpu|GPU Reset|GPU Hang|WindowServer.*\b(?:crash|fault|abort|timeout)\b|AMFI.*\b(?:kill|reject|invalid)\b|Code Signature Invalid|IO80211.*\b(?:fail|error|timeout)\b|kdk.*\b(?:fail|error|missing)\b|Sandbox:.*deny|(?:AppleSEP|IOBufferCopyController|AppleUSBiBridge|BridgeAudio).*\b(?:fail|error|panic|timeout)\b|_sep_enabled\s*=\s*0|eosDeviceType\s*=\s*0|fv_unwrap_media_key|apfs_keybag_(?:init|get|unlock_record)|EFFACER_service|t2fixup|T2TahoeFixup|EB\.RH\.LRH|EB\.BST\.FBS\|!\]|Need authenticator|ENEEDAUTH|global payload bytes pointer is NULL|OS\.dmg\.root_hash|authenticate_efi_forwarded_roothash|apfs_find_named_root_snapshot_xid)",
+    re.IGNORECASE,
+)
+
+SEP_SIGNAL_RE = re.compile(
+    r"(_sep_enabled\s*=|eosDeviceType\s*=|fv_unwrap_media_key|apfs_keybag_(?:init|get|unlock_record)|EFFACER_service|t2fixup|T2TahoeFixup|apple-coprocessor-version)",
+    re.IGNORECASE,
+)
+
+AKS_SEP_FAILURE_RE = re.compile(
+    r"(_sep_enabled\s*=\s*0|eosDeviceType\s*=\s*0|fv_unwrap_media_key\s+failed\s*\(aks_id\s*=\s*0\)|apfs_keybag_init:.*err\s*=\s*1)",
     re.IGNORECASE,
 )
 
@@ -549,6 +564,20 @@ def _summarize_efi(bundle: BundleReader) -> list[dict[str, Any]]:
                 )
                 for p in cfg.get("Booter", {}).get("Patch", [])
             )
+            has_t2tf_img4_workaround_patch = any(
+                isinstance(p, dict)
+                and p.get("Enabled", False)
+                and (
+                    str(p.get("Identifier", "")) == "com.apple.security.AppleImage4"
+                    or (
+                        "t2tahoefixup" in str(p.get("Comment", "")).lower()
+                        and ("image4" in str(p.get("Comment", "")).lower() or "roothash" in str(p.get("Comment", "")).lower())
+                    )
+                )
+                for p in cfg.get("Kernel", {}).get("Patch", [])
+            )
+            proto_overrides = cfg.get("UEFI", {}).get("ProtocolOverrides", {})
+            plat_info = cfg.get("PlatformInfo", {})
             acpis = [
                 a.get("Path", "")
                 for a in cfg.get("ACPI", {}).get("Add", [])
@@ -576,6 +605,11 @@ def _summarize_efi(bundle: BundleReader) -> list[dict[str, Any]]:
 
             entry["smbios_product"] = generic.get("SystemProductName", "")
             entry["patcher_model"] = patcher_model
+            entry["protocol_override_datahub"] = bool(proto_overrides.get("DataHub", False))
+            entry["platform_update_datahub"] = bool(plat_info.get("UpdateDataHub", False))
+            entry["platform_update_smbios"] = bool(plat_info.get("UpdateSMBIOS", False))
+            entry["platform_automatic"] = bool(plat_info.get("Automatic", False))
+            entry["has_t2tf_img4_workaround_patch"] = has_t2tf_img4_workaround_patch
             entry["t2tahoefixup_min_kernel"] = t2tf_min_kernel
             entry["igpu_device_properties"] = igpu_devprops
             entry["secure_boot_model"] = security.get("SecureBootModel", "")
@@ -661,7 +695,7 @@ def _collect_log_signals(bundle: BundleReader) -> dict[str, list[str]]:
                     if len(oclp_errors) >= 20:
                         break
 
-    sys_files = bundle.list_files("logs/unified_filtered/") + ["system/dmesg.txt"]
+    sys_files = bundle.list_files("logs/unified_filtered/") + ["system/t2_boot_signals.txt", "system/dmesg.txt"]
     for rel in sys_files:
         text = bundle.read_text(rel)
         if not text:
@@ -690,6 +724,90 @@ def _parse_semver(ver_str: str) -> Optional[tuple[int, ...]]:
     return tuple(int(part) for part in m.group(1).split("."))
 
 
+def _find_ioreg_dt_platform(bundle: BundleReader) -> tuple[bool, str]:
+    """Return (platform_node_found, formatted_coprocessor_version) from ioreg_devicetree.plist."""
+    dt = bundle.read_plist("hardware/ioreg_devicetree.plist")
+    if dt is None:
+        return False, ""
+    for node in _walk_ioreg_nodes(dt):
+        if node.get("IORegistryEntryName") != "platform":
+            continue
+        raw = node.get("apple-coprocessor-version")
+        if raw is None:
+            return True, ""
+        if isinstance(raw, (bytes, bytearray)):
+            return True, f"<{bytes(raw).hex()}>"
+        if isinstance(raw, int):
+            return True, hex(raw)
+        return True, str(raw).strip()
+    return False, ""
+
+
+def _is_valid_t2_coprocessor_version(raw: str) -> bool:
+    s = (raw or "").strip().lower()
+    if not s or s == "(missing)":
+        return False
+    if s.startswith("<") and s.endswith(">"):
+        hex_bytes = s[1:-1].replace(" ", "")
+        if len(hex_bytes) >= 8:
+            try:
+                val = int.from_bytes(bytes.fromhex(hex_bytes[:8]), "little")
+                return val == 0x20000
+            except ValueError:
+                return False
+    if s.startswith("0x"):
+        try:
+            return int(s, 16) == 0x20000
+        except ValueError:
+            return False
+    if s.isdigit():
+        return int(s) == 0x20000
+    return False
+
+
+def _decode_aapl_panic_info(bundle: BundleReader) -> str:
+    txt = bundle.read_text("system/aapl_panic_info.txt").strip()
+    if txt:
+        lines = [ln for ln in txt.splitlines() if not ln.startswith("===")]
+        return "\n".join(lines).strip()
+    nvram_txt = bundle.read_text("system/nvram.txt")
+    for line in nvram_txt.splitlines():
+        if "aapl,panic-info" not in line:
+            continue
+        val = line.split("\t", 1)[1] if "\t" in line else line.split("=", 1)[-1]
+        raw_bytes = urllib.parse.unquote_to_bytes(val.strip())
+        idx = raw_bytes.find(b"\x78")
+        if idx != -1:
+            try:
+                return zlib.decompress(raw_bytes[idx:]).decode("utf-8", errors="replace").strip()
+            except zlib.error:
+                pass
+        return val.strip()[:400]
+    return ""
+
+
+def _extract_bridge_os_version(bundle: BundleReader, manifest: dict[str, Any]) -> str:
+    host_val = str(manifest.get("host", {}).get("bridge_os_version", "") or "").strip()
+    if host_val:
+        return host_val
+    hw_sum = bundle.read_text("hardware/hardware_summary.txt")
+    for line in hw_sum.splitlines():
+        if line.startswith("iBridge Firmware:"):
+            return line.split(":", 1)[1].strip()
+    sp_text = bundle.read_text("hardware/system_profiler.txt")
+    in_ib = False
+    for line in sp_text.splitlines():
+        stripped = line.strip()
+        if stripped == "iBridge:":
+            in_ib = True
+            continue
+        if in_ib and line and not line.startswith(" "):
+            break
+        if in_ib and stripped.startswith("Firmware Version:"):
+            return stripped.split(":", 1)[1].strip()
+    return ""
+
+
 def _parse_t2_arv_status(bundle: BundleReader) -> dict[str, Any]:
     text = bundle.read_text("system/t2_arv_status.txt")
     offline_text = bundle.read_text("offline_target/target_info.txt")
@@ -701,6 +819,7 @@ def _parse_t2_arv_status(bundle: BundleReader) -> dict[str, Any]:
         "apple_secure_boot_policy": "",
         "apple_secure_boot_policy_int": None,
         "apple_coprocessor_version": "",
+        "platform_section_present": False,
         "active_preboot_uuid": "",
         "preboot_volumes": {},
         "preboot_manifests": [],
@@ -718,7 +837,7 @@ def _parse_t2_arv_status(bundle: BundleReader) -> dict[str, Any]:
         for line in src_text.splitlines():
             s = line.strip()
             if s.startswith("==="):
-                in_manifest_section = "Preboot OS.dmg.root_hash" in s
+                in_manifest_section = ("Preboot OS.dmg.root_hash" in s) or ("All APFS Preboot Volumes" in s)
                 continue
             m_hdr = preboot_hdr_re.match(s)
             if m_hdr:
@@ -768,7 +887,9 @@ def _parse_t2_arv_status(bundle: BundleReader) -> dict[str, Any]:
 
     for line in text.splitlines():
         s = line.strip()
-        if s.startswith("HardwareModel:"):
+        if "IODeviceTree:/efi/platform" in s:
+            info["platform_section_present"] = True
+        elif s.startswith("HardwareModel:"):
             val = s.split(":", 1)[1].strip()
             info["hardware_model"] = "" if val == "(not set)" else val
         elif s.startswith("BridgeOSHardwareModel:"):
@@ -780,12 +901,22 @@ def _parse_t2_arv_status(bundle: BundleReader) -> dict[str, Any]:
             m_pol = re.match(r"^(?:(\d+)\b|%0([012])\b)", val)
             if m_pol:
                 info["apple_secure_boot_policy_int"] = int(m_pol.group(1) or m_pol.group(2))
+        elif s.startswith("apple-coprocessor-version:"):
+            val = s.split(":", 1)[1].strip()
+            if val and val != "(missing)" and not info["apple_coprocessor_version"]:
+                info["apple_coprocessor_version"] = val
         elif '"apple-coprocessor-version"' in s and "=" in s:
             info["apple_coprocessor_version"] = s.split("=", 1)[1].strip()
         elif '"apfs-preboot-uuid"' in s and "=" in s:
             m_uuid = re.search(r'"apfs-preboot-uuid"\s*=\s*<"([0-9A-Fa-f-]+)"', s)
             if m_uuid:
                 info["active_preboot_uuid"] = m_uuid.group(1)
+
+    dt_plat_found, dt_coproc = _find_ioreg_dt_platform(bundle)
+    if dt_plat_found:
+        info["platform_section_present"] = True
+        if dt_coproc and not info["apple_coprocessor_version"]:
+            info["apple_coprocessor_version"] = dt_coproc
 
     return info
 
@@ -798,6 +929,7 @@ def _analyze_t2_arv(
     t2_arv: dict[str, Any],
     signals: dict[str, list[str]],
     diag_reports: list[dict[str, str]],
+    nvram_panic_info: str = "",
 ) -> dict[str, Any]:
     host = manifest.get("host", {})
     hw_model = t2_arv.get("hardware_model", "").strip().lower()
@@ -805,6 +937,7 @@ def _analyze_t2_arv(
     is_real_t2_hw_model = bool(hw_model and hw_model != "x86legacyap")
     expected_bridge = DROPPED_T2_MODEL_TO_BRIDGE.get(model, "")
     effective_bridge = (hw_model if is_real_t2_hw_model else "") or bridge_model or expected_bridge
+    bridge_os_version = _extract_bridge_os_version(bundle, manifest)
 
     is_dropped_t2 = model in DROPPED_T2_MODELS or hw_model in DROPPED_T2_BRIDGE_MODELS
     is_any_t2 = (
@@ -813,6 +946,7 @@ def _analyze_t2_arv(
         or is_real_t2_hw_model
         or bool(bridge_model)
         or bool(t2_arv.get("apple_coprocessor_version"))
+        or bool(bridge_os_version)
     )
 
     host_major = _parse_macos_major(str(host.get("macos_version", "")))
@@ -821,6 +955,10 @@ def _analyze_t2_arv(
 
     arv_signals: list[str] = []
     seen_arv: set[str] = set()
+    sep_signals: list[str] = []
+    seen_sep: set[str] = set()
+    aks_sep_failed = False
+
     for rel in bundle.list_files("efi/"):
         name = Path(rel).name
         if not (name.startswith(("opencore-", "Lilu_")) and name.endswith(".txt")):
@@ -832,6 +970,26 @@ def _analyze_t2_arv(
                 if norm not in seen_arv:
                     seen_arv.add(norm)
                     arv_signals.append(f"[{name}] {s}")
+
+    for src_rel in ("system/t2_boot_signals.txt", "system/dmesg.txt", "logs/unified_filtered/kernel_full_boot.log"):
+        src_txt = bundle.read_text(src_rel)
+        if not src_txt:
+            continue
+        src_name = Path(src_rel).name
+        for line in src_txt.splitlines():
+            s = line.strip()
+            if not s:
+                continue
+            norm = TIMESTAMP_PREFIX_RE.sub("", s)
+            if SEP_SIGNAL_RE.search(s) and norm not in seen_sep:
+                seen_sep.add(norm)
+                sep_signals.append(f"[{src_name}] {s[:200]}")
+            if AKS_SEP_FAILURE_RE.search(s):
+                aks_sep_failed = True
+                if ARV_FAILURE_RE.search(s) and norm not in seen_arv:
+                    seen_arv.add(norm)
+                    arv_signals.append(f"[{src_name}] {s}")
+
     for efi in efis:
         for sig in efi.get("opencore_signals", []):
             norm = OC_LOG_PREFIX_RE.sub("", sig)
@@ -839,14 +997,30 @@ def _analyze_t2_arv(
                 seen_arv.add(norm)
                 arv_signals.append(sig)
     for sig in signals.get("system_signals", []):
-        if ARV_FAILURE_RE.search(sig) and sig not in seen_arv:
-            seen_arv.add(sig)
+        norm = TIMESTAMP_PREFIX_RE.sub("", sig)
+        if ARV_FAILURE_RE.search(sig) and norm not in seen_arv:
+            seen_arv.add(norm)
             arv_signals.append(sig)
+        if SEP_SIGNAL_RE.search(sig) and norm not in seen_sep:
+            seen_sep.add(norm)
+            sep_signals.append(sig)
+        if AKS_SEP_FAILURE_RE.search(sig):
+            aks_sep_failed = True
     for rep in diag_reports:
         line = f"[{rep.get('file', '?')}] {rep.get('summary', '')}"
         if ARV_FAILURE_RE.search(line) and line not in seen_arv:
             seen_arv.add(line)
             arv_signals.append(line)
+        if AKS_SEP_FAILURE_RE.search(line):
+            aks_sep_failed = True
+    if nvram_panic_info:
+        for line in nvram_panic_info.splitlines():
+            s = line.strip()
+            if ARV_FAILURE_RE.search(s) and s not in seen_arv:
+                seen_arv.add(s)
+                arv_signals.append(f"[aapl,panic-info] {s[:200]}")
+            if AKS_SEP_FAILURE_RE.search(s):
+                aks_sep_failed = True
 
     arv_failure_detected = any(ARV_FAILURE_RE.search(sig) for sig in arv_signals)
     is_tahoe = bool(
@@ -948,17 +1122,96 @@ def _analyze_t2_arv(
                     vulnerable_ver = ver
         if not all_newer:
             ver_desc = f" v{vulnerable_ver}" if vulnerable_ver else ""
+            has_workaround = any(
+                e.get("has_t2tf_img4_workaround_patch")
+                for e in config_efis
+                if "T2TahoeFixup.kext" in e.get("enabled_kexts", [])
+            )
+            if has_workaround:
+                warnings.append(
+                    {
+                        "code": "t2tahoefixup_img4_workaround_active",
+                        "severity": "info",
+                        "message": (
+                            f"T2TahoeFixup.kext{ver_desc} is paired with the temporary AppleImage4 Kernel -> Patch "
+                            "workaround; upgrading to open-source T2TahoeFixup 1.1.0+ removes the root-hash hook cleanly."
+                        ),
+                    }
+                )
+            else:
+                warnings.append(
+                    {
+                        "code": "t2tahoefixup_img4_hook_risk",
+                        "severity": "warning",
+                        "message": (
+                            f"T2TahoeFixup.kext{ver_desc} is enabled on a T2 Tahoe configuration. Once ARV root mount passes, "
+                            "T2TahoeFixup <= 1.0.26 hookImage4TrustEvaluate has an ABI/context-overwrite bug triggered "
+                            "by Cryptex/AMFI even when -t2noimg4fix is set."
+                        ),
+                    }
+                )
+
+    if config_efis and (is_any_t2 or efi_targets_dropped_t2):
+        for e in config_efis:
+            if e.get("protocol_override_datahub") or e.get("platform_update_datahub"):
+                which = ", ".join(
+                    part
+                    for part, flag in (
+                        ("UEFI->ProtocolOverrides->DataHub=True", e.get("protocol_override_datahub")),
+                        ("PlatformInfo->UpdateDataHub=True", e.get("platform_update_datahub")),
+                    )
+                    if flag
+                )
+                warnings.append(
+                    {
+                        "code": "t2_datahub_override_wipes_sep",
+                        "severity": "error",
+                        "message": (
+                            f"[{e['tag']}] Enables {which} on a T2 configuration. OpenCore's DataHub replacement "
+                            "strips IODeviceTree:/efi/platform/apple-coprocessor-version (0x20000), leaving "
+                            "AppleKeyStore with _sep_enabled=0 and failing internal APFS unwrap (fv_unwrap_media_key / err=1)."
+                        ),
+                    }
+                )
+                break
+
+    for e in config_efis:
+        if e.get("platform_automatic") and not str(e.get("smbios_product", "") or "").strip():
             warnings.append(
                 {
-                    "code": "t2tahoefixup_img4_hook_risk",
-                    "severity": "warning",
+                    "code": "empty_smbios_with_automatic",
+                    "severity": "error",
                     "message": (
-                        f"T2TahoeFixup.kext{ver_desc} is enabled on a T2 Tahoe configuration. Once ARV root mount passes, "
-                        "T2TahoeFixup <= 1.0.26 hookImage4TrustEvaluate has an ABI/context-overwrite bug triggered "
-                        "by Cryptex/AMFI even when -t2noimg4fix is set."
+                        f"[{e['tag']}] PlatformInfo->Automatic=True with empty SystemProductName (ocvalidate failure)."
                     ),
                 }
             )
+            break
+
+    coproc_val = str(t2_arv.get("apple_coprocessor_version", "") or "").strip()
+    if is_any_t2 and t2_arv.get("platform_section_present") and not _is_valid_t2_coprocessor_version(coproc_val):
+        warnings.append(
+            {
+                "code": "missing_coprocessor_version",
+                "severity": "error",
+                "message": (
+                    f"IODeviceTree:/efi/platform apple-coprocessor-version is {coproc_val or '(missing)'} "
+                    "(expected <00000200> / 0x20000). Check UEFI->ProtocolOverrides->DataHub and PlatformInfo->UpdateDataHub."
+                ),
+            }
+        )
+
+    if aks_sep_failed:
+        warnings.append(
+            {
+                "code": "aks_sep_disabled",
+                "severity": "error",
+                "message": (
+                    "Kernel log shows AppleKeyStore/ACM SEP disabled (_sep_enabled=0 / eosDeviceType=0 / "
+                    "fv_unwrap_media_key failed aks_id=0); verify DataHub override is disabled and apple-coprocessor-version=0x20000."
+                ),
+            }
+        )
 
     if has_t2tahoefixup:
         for e in config_efis:
@@ -1001,16 +1254,18 @@ def _analyze_t2_arv(
                     break
 
     return {
-        "present": bool(t2_arv.get("present") or is_any_t2 or efi_targets_dropped_t2 or arv_signals or warnings),
+        "present": bool(t2_arv.get("present") or is_any_t2 or efi_targets_dropped_t2 or arv_signals or sep_signals or warnings),
         "is_any_t2": is_any_t2,
         "is_dropped_t2": is_dropped_t2,
         "efi_targets_dropped_t2": efi_targets_dropped_t2,
         "is_tahoe": is_tahoe,
         "effective_hardware_model": effective_bridge,
+        "bridge_os_version": bridge_os_version,
         "hardware_model": hw_model,
         "bridge_hardware_model": bridge_model,
         "apple_secure_boot_policy": t2_arv.get("apple_secure_boot_policy", ""),
         "apple_coprocessor_version": t2_arv.get("apple_coprocessor_version", ""),
+        "platform_section_present": bool(t2_arv.get("platform_section_present")),
         "active_preboot_uuid": active_pb_uuid,
         "preboot_volumes": preboot_volumes,
         "preboot_manifests": preboot_manifests,
@@ -1018,6 +1273,7 @@ def _analyze_t2_arv(
         "has_x86legacyap_booter_patch": has_patch,
         "has_t2tahoefixup_kext": has_t2tahoefixup,
         "arv_signals": arv_signals,
+        "sep_signals": sep_signals,
         "warnings": warnings,
     }
 
@@ -1079,11 +1335,16 @@ def build_triage_report(bundle: BundleReader) -> dict[str, Any]:
     sp_text = bundle.read_text("hardware/system_profiler.txt")
     hw_summary = bundle.read_text("hardware/hardware_summary.txt")
     os_sec = _extract_os_security(bundle.read_text("system/os_and_security.txt"))
-    root_patch_plist = bundle.read_plist("oclp/root_patch_manifest.plist")
+    root_patch_plist = (
+        bundle.read_plist("oclp/bridgepatcher_root_patch_manifest.plist")
+        or bundle.read_plist("oclp/root_patch_manifest.plist")
+        or bundle.read_plist("offline_target/bridgepatcher_root_patch_manifest.plist")
+        or bundle.read_plist("offline_target/root_patch_manifest.plist")
+    )
     root_patch_info: dict[str, Any] = {}
     if isinstance(root_patch_plist, dict):
         root_patch_info = {
-            "oclp_version": root_patch_plist.get("OpenCore Legacy Patcher", ""),
+            "oclp_version": root_patch_plist.get("BridgePatcher", "") or root_patch_plist.get("OpenCore Legacy Patcher", ""),
             "time_patched": root_patch_plist.get("Time Patched", ""),
             "commit_url": root_patch_plist.get("Commit URL", ""),
             "applied_patchsets": sorted(
@@ -1092,6 +1353,18 @@ def build_triage_report(bundle: BundleReader) -> dict[str, Any]:
                 if isinstance(v, bool) and v
             ),
         }
+
+    patcher_settings: dict[str, Any] = {}
+    settings_plist = (
+        bundle.read_plist("oclp/bridgepatcher_global_settings.plist")
+        or bundle.read_plist("oclp/global_settings.plist")
+        or bundle.read_plist("offline_target/bridgepatcher_global_settings.plist")
+        or bundle.read_plist("offline_target/global_settings.plist")
+    )
+    if isinstance(settings_plist, dict):
+        for key in ("serial_settings", "SMBIOS_Spoof_Level", "t2_installer_workaround", "custom_model"):
+            if key in settings_plist:
+                patcher_settings[key] = settings_plist[key]
 
     kdks: list[str] = []
     oclp_state_text = bundle.read_text("oclp/oclp_state.txt")
@@ -1127,6 +1400,7 @@ def build_triage_report(bundle: BundleReader) -> dict[str, Any]:
         elif line.startswith("Memory:"):
             mem_line = line.split(":", 1)[1].strip()
 
+    nvram_panic_info = _decode_aapl_panic_info(bundle)
     model = _resolve_model(bundle, manifest)
     usb_map = _extract_usb_map(bundle, model)
     efis = _summarize_efi(bundle)
@@ -1134,7 +1408,7 @@ def build_triage_report(bundle: BundleReader) -> dict[str, Any]:
     signals = _collect_log_signals(bundle)
     t2_arv_raw = _parse_t2_arv_status(bundle)
     all_diag_reports = diag_reports + (offline_info.get("diagnostic_reports", []) if offline_info else [])
-    t2_arv = _analyze_t2_arv(bundle, model, manifest, efis, t2_arv_raw, signals, all_diag_reports)
+    t2_arv = _analyze_t2_arv(bundle, model, manifest, efis, t2_arv_raw, signals, all_diag_reports, nvram_panic_info)
 
     return {
         "bundle_root": bundle.bundle_root,
@@ -1149,6 +1423,8 @@ def build_triage_report(bundle: BundleReader) -> dict[str, Any]:
         },
         "security": os_sec,
         "root_patches": root_patch_info,
+        "patcher_settings": patcher_settings,
+        "nvram_panic_info": nvram_panic_info,
         "kdks": kdks,
         "efis": efis,
         "diagnostic_reports": diag_reports,
@@ -1202,6 +1478,14 @@ def render_text_report(report: dict[str, Any]) -> str:
     lines.append(
         f"  Booted OC/OCLP: {host.get('opencore_nvram_version', '?')} / {host.get('oclp_nvram_version', '?')}"
     )
+    if host.get("bridgepatcher_nvram_version") or host.get("bridgepatcher_nvram_model"):
+        lines.append(
+            f"  BridgePatcher:  {host.get('bridgepatcher_nvram_version', '?')} "
+            f"(model={host.get('bridgepatcher_nvram_model', '?')})"
+        )
+    if report.get("patcher_settings"):
+        ps_desc = ", ".join(f"{k}={v}" for k, v in sorted(report["patcher_settings"].items()))
+        lines.append(f"  Settings:       {ps_desc}")
     if rp:
         patchsets = ", ".join(rp.get("applied_patchsets", [])) or "none listed"
         lines.append(f"  Root Patches:   OCLP {rp.get('oclp_version', '?')} ({rp.get('time_patched', '?')}) -> {patchsets}")
@@ -1253,6 +1537,17 @@ def render_text_report(report: dict[str, Any]) -> str:
                 f"  [{efi['tag']}] SMBIOS={efi.get('smbios_product')}{target_Suffix} "
                 f"SBM={efi.get('secure_boot_model')} csr={efi.get('csr_active_config_hex')}"
             )
+            flags = []
+            if efi.get("protocol_override_datahub"):
+                flags.append("ProtocolOverrides.DataHub=True")
+            if efi.get("platform_update_datahub"):
+                flags.append("UpdateDataHub=True")
+            if efi.get("platform_update_smbios"):
+                flags.append("UpdateSMBIOS=True")
+            if efi.get("platform_automatic"):
+                flags.append("Automatic=True")
+            if flags:
+                lines.append(f"    platform flags: {', '.join(flags)}")
             lines.append(f"    boot-args: {efi.get('boot_args') or '(none)'}")
             lines.append(f"    kexts ({len(efi.get('enabled_kexts', []))}): {', '.join(efi.get('enabled_kexts', []))}")
             if efi.get("enabled_kernel_blocks"):
@@ -1308,6 +1603,8 @@ def render_text_report(report: dict[str, Any]) -> str:
                 f"| BridgeOSHardwareModel={t2.get('bridge_hardware_model') or '(none)'} "
                 f"| AppleSecureBootPolicy={t2.get('apple_secure_boot_policy') or '(unknown)'}"
             )
+        if t2.get("bridge_os_version"):
+            lines.append(f"  iBridge Firmware: {t2['bridge_os_version']}")
         if t2.get("apple_coprocessor_version"):
             lines.append(f"  Coprocessor: {t2['apple_coprocessor_version']}")
         pb_vols = t2.get("preboot_volumes", {})
@@ -1325,6 +1622,11 @@ def render_text_report(report: dict[str, Any]) -> str:
             lines.append(f"  boot.efi SBGMFNS: {be['path']} -> matches={be['matches']} ({be['offsets']})")
         for sig in t2.get("arv_signals", [])[:10]:
             lines.append(f"  ARV signal: {sig}")
+        for sig in t2.get("sep_signals", [])[:10]:
+            lines.append(f"  SEP/T2 signal: {sig}")
+        if report.get("nvram_panic_info"):
+            first_panic_line = report["nvram_panic_info"].splitlines()[0][:180]
+            lines.append(f"  NVRAM aapl,panic-info: {first_panic_line}")
         for warn in t2.get("warnings", []):
             lines.append(f"  WARNING [{warn['code']}]: {warn['message']}")
 

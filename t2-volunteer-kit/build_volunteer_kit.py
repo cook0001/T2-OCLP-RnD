@@ -32,9 +32,142 @@ TARGET_MODELS = [
 ]
 
 
+DEFAULT_T2TAHOEFIXUP_ZIP = REPO_ROOT / "payloads/Kexts/T2/T2TahoeFixup-1.1.0-Release.zip"
+T2TAHOEFIXUP_LICENSE = Path(__file__).resolve().parent / "LICENSE-T2TahoeFixup.txt"
+
+
 def _copy_if_present(src: Path, dst: Path) -> None:
     if src.is_file():
         shutil.copy2(src, dst)
+
+
+def _extract_kext_zip(zip_path: Path, kexts_dir: Path, expected_kext: str) -> None:
+    """Extract <expected_kext> from zip_path into kexts_dir cleanly."""
+    target_dir = kexts_dir / expected_kext
+    if target_dir.exists():
+        shutil.rmtree(target_dir)
+    found = False
+    with zipfile.ZipFile(zip_path) as archive:
+        for member in archive.infolist():
+            if member.is_dir() or member.filename.startswith("__MACOSX/"):
+                continue
+            parts = Path(member.filename).parts
+            if expected_kext not in parts:
+                continue
+            idx = parts.index(expected_kext)
+            rel_parts = parts[idx:]
+            if not rel_parts or any(p in ("..", "") for p in rel_parts):
+                continue
+            dst = kexts_dir.joinpath(*rel_parts)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(archive.read(member.filename))
+            if len(rel_parts) >= 3 and rel_parts[1:3] == ("Contents", "MacOS"):
+                dst.chmod(0o755)
+            found = True
+    if not found:
+        raise RuntimeError(f"{expected_kext} not found inside {zip_path}")
+
+
+def _add_boot_args(cfg: dict, extra_args: list[str]) -> None:
+    apple_nvram = cfg["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"]
+    tokens = apple_nvram.get("boot-args", "").split()
+    for arg in extra_args:
+        if arg not in tokens:
+            tokens.append(arg)
+    apple_nvram["boot-args"] = " ".join(tokens)
+
+
+def _apply_safe_diag_defaults(cfg: dict, model_label: str, extra_boot_args: list[str]) -> None:
+    cfg["Misc"]["Boot"]["LauncherOption"] = "Disabled"
+    cfg["Misc"]["Security"]["SecureBootModel"] = "Disabled"
+    cfg["NVRAM"]["WriteFlash"] = False
+    cfg["NVRAM"]["Add"].setdefault("4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102", {})["OCLP-Model"] = model_label
+    cfg["UEFI"]["APFS"]["HideVerbose"] = False
+    cfg["UEFI"]["ProtocolOverrides"]["DataHub"] = False
+    cfg["PlatformInfo"]["Automatic"] = False
+    cfg["PlatformInfo"]["UpdateDataHub"] = False
+    cfg["PlatformInfo"]["UpdateSMBIOS"] = False
+    cfg["PlatformInfo"]["UpdateNVRAM"] = False
+    _add_boot_args(cfg, extra_boot_args)
+
+
+def _validate_t2_diag_config(
+    ocvalidate_path: Path,
+    config_plist: Path,
+    label: str,
+    expected_boot_args: list[str],
+    *,
+    require_gpu_prefs: bool = False,
+    require_t2tf: bool = False,
+    require_ios3xe: bool = False,
+) -> None:
+    result = subprocess.run(
+        [str(ocvalidate_path), str(config_plist)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"ocvalidate failed for {label}:\n{result.stdout}")
+
+    cfg = plistlib.load(config_plist.open("rb"))
+    if cfg["Misc"]["Debug"]["Target"] != 0x43:
+        raise RuntimeError(f"Unexpected OpenCore Debug Target for {label}: {cfg['Misc']['Debug']['Target']}")
+    if cfg["Misc"]["Boot"]["LauncherOption"] != "Disabled":
+        raise RuntimeError(f"Unexpected LauncherOption for {label}: {cfg['Misc']['Boot']['LauncherOption']}")
+    if cfg["NVRAM"]["WriteFlash"] is not False:
+        raise RuntimeError(f"Expected WriteFlash=False for {label}")
+    if cfg["UEFI"]["APFS"]["HideVerbose"] is not False:
+        raise RuntimeError(f"Expected APFS HideVerbose=False for {label}")
+    if cfg["UEFI"]["ProtocolOverrides"]["DataHub"] is not False:
+        raise RuntimeError(f"Expected UEFI ProtocolOverrides DataHub=False for {label}")
+    if cfg["PlatformInfo"]["UpdateDataHub"] is not False:
+        raise RuntimeError(f"Expected PlatformInfo UpdateDataHub=False for {label}")
+    if cfg["PlatformInfo"]["UpdateSMBIOS"] is not False:
+        raise RuntimeError(f"Expected PlatformInfo UpdateSMBIOS=False for {label}")
+    if cfg["PlatformInfo"]["Automatic"] is not False:
+        raise RuntimeError(f"Expected PlatformInfo Automatic=False for {label}")
+    if cfg["Misc"]["Security"]["SecureBootModel"] != "Disabled":
+        raise RuntimeError(f"Expected SecureBootModel=Disabled for {label}: {cfg['Misc']['Security']['SecureBootModel']}")
+
+    if require_gpu_prefs:
+        gpp = cfg["NVRAM"]["Add"].get("FA4CE28D-B62F-4C99-9CC3-6815686E30F9", {}).get("gpu-power-prefs")
+        if gpp != b"\x01\x00\x00\x00":
+            raise RuntimeError(f"Missing gpu-power-prefs iGPU routing for {label}: {gpp!r}")
+
+    final_boot_args = cfg["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"].get("boot-args", "").split()
+    for arg in expected_boot_args:
+        if arg not in final_boot_args:
+            raise RuntimeError(f"Missing {arg} in boot-args for {label}")
+
+    arv_patches = [
+        p for p in cfg.get("Booter", {}).get("Patch", [])
+        if p.get("Comment") == "Redirect T2 ARV root-hash manifest to x86legacyap" and p.get("Enabled") is True
+    ]
+    if not arv_patches:
+        raise RuntimeError(f"Missing enabled T2 ARV x86legacyap Booter patch for {label}")
+
+    if require_t2tf:
+        kernel_add = cfg.get("Kernel", {}).get("Add", [])
+        enabled_paths = [k.get("BundlePath") for k in kernel_add if k.get("Enabled") is True]
+        if "RestrictEvents.kext" in enabled_paths:
+            raise RuntimeError(f"RestrictEvents.kext must not be enabled alongside T2TahoeFixup in {label}")
+        if "Lilu.kext" not in enabled_paths or "T2TahoeFixup.kext" not in enabled_paths:
+            raise RuntimeError(f"Lilu.kext and T2TahoeFixup.kext must both be enabled in {label}")
+        if enabled_paths.index("Lilu.kext") >= enabled_paths.index("T2TahoeFixup.kext"):
+            raise RuntimeError(f"Lilu.kext must precede T2TahoeFixup.kext in {label}")
+        t2tf_entries = [k for k in kernel_add if k.get("BundlePath") == "T2TahoeFixup.kext"]
+        if (
+            len(t2tf_entries) != 1
+            or t2tf_entries[0].get("Arch") != "x86_64"
+            or t2tf_entries[0].get("MinKernel") != "25.0.0"
+        ):
+            raise RuntimeError(f"Invalid T2TahoeFixup.kext Kernel->Add entry in {label}: {t2tf_entries!r}")
+
+    if require_ios3xe:
+        ios3xe_entries = [k for k in cfg.get("Kernel", {}).get("Add", []) if k.get("BundlePath") == "IOS3XeFamily.kext"]
+        if not ios3xe_entries or ios3xe_entries[0].get("Enabled") is not True:
+            raise RuntimeError(f"Expected IOS3XeFamily.kext Enabled=True in {label}")
 
 
 def _package_zip(source_dir: Path, zip_path: Path) -> None:
@@ -52,7 +185,161 @@ def _package_zip(source_dir: Path, zip_path: Path) -> None:
             archive.writestr(info, file_path.read_bytes())
 
 
-def build_diagnostic_efis(out_dir: Path, models: list[str]) -> None:
+def build_tahoe_test_efi(
+    out_dir: Path,
+    t2tahoefixup_zip: Path,
+    collector: Path,
+    readme: Path,
+) -> None:
+    if not t2tahoefixup_zip.is_file():
+        raise FileNotFoundError(f"T2TahoeFixup zip not found: {t2tahoefixup_zip}")
+    with zipfile.ZipFile(t2tahoefixup_zip) as archive:
+        info = plistlib.loads(archive.read("T2TahoeFixup.kext/Contents/Info.plist"))
+        t2tf_version = str(info.get("CFBundleVersion") or "")
+        if not t2tf_version:
+            raise RuntimeError(f"Missing CFBundleVersion in {t2tahoefixup_zip}")
+
+    ios3xe_zips = sorted((REPO_ROOT / "payloads/Kexts/Misc").glob("IOS3XeFamily-v*.zip"))
+    if not ios3xe_zips:
+        raise FileNotFoundError("Missing IOS3XeFamily-v*.zip under payloads/Kexts/Misc")
+
+    cleanup_constants = constants.Constants()
+    shutil.rmtree(cleanup_constants.build_path, ignore_errors=True)
+    try:
+        c = constants.Constants()
+        c.validate = True
+        c.custom_model = "Macmini8,1"
+        c.verbose_debug = True
+        c.opencore_debug = True
+        c.kext_debug = True
+        c.kext_variant = "DEBUG"
+        c.secure_status = False
+        c.sip_status = True
+        c.serial_settings = "None"
+        c.nvram_write = False
+
+        build.BuildOpenCore("Macmini8,1", c)
+        efi_dir = c.opencore_release_folder / "EFI"
+        kexts_dir = efi_dir / "OC/Kexts"
+        config_plist = efi_dir / "OC/config.plist"
+
+        re_dir = kexts_dir / "RestrictEvents.kext"
+        if re_dir.exists():
+            shutil.rmtree(re_dir)
+        _extract_kext_zip(t2tahoefixup_zip, kexts_dir, "T2TahoeFixup.kext")
+        _extract_kext_zip(ios3xe_zips[-1], kexts_dir, "IOS3XeFamily.kext")
+
+        cfg = plistlib.load(config_plist.open("rb"))
+        _apply_safe_diag_defaults(cfg, "T2-Tahoe-Test", ["-no_compat_check", "msgbuf=1048576", "-t2dbg"])
+
+        new_kernel_add = []
+        t2tf_entry = {
+            "Arch": "x86_64",
+            "BundlePath": "T2TahoeFixup.kext",
+            "Comment": "macOS Tahoe T2 bypass",
+            "Enabled": True,
+            "ExecutablePath": "Contents/MacOS/T2TahoeFixup",
+            "MaxKernel": "",
+            "MinKernel": "25.0.0",
+            "PlistPath": "Contents/Info.plist",
+        }
+        has_ios3xe = False
+        inserted_t2tf = False
+        for k in cfg["Kernel"]["Add"]:
+            bp = k.get("BundlePath", "")
+            if bp == "RestrictEvents.kext" or bp == "T2TahoeFixup.kext":
+                continue
+            if bp == "IOS3XeFamily.kext":
+                k = dict(k)
+                k["Enabled"] = False
+                has_ios3xe = True
+            new_kernel_add.append(k)
+            if bp == "Lilu.kext":
+                new_kernel_add.append(dict(t2tf_entry))
+                inserted_t2tf = True
+        if not inserted_t2tf:
+            new_kernel_add.insert(0, dict(t2tf_entry))
+        if not has_ios3xe:
+            new_kernel_add.append(
+                {
+                    "Arch": "x86_64",
+                    "BundlePath": "IOS3XeFamily.kext",
+                    "Comment": "Restore S1X/S3X drive support for iMacPro1,1",
+                    "Enabled": False,
+                    "ExecutablePath": "Contents/MacOS/IOS3XeFamily",
+                    "MaxKernel": "",
+                    "MinKernel": "23.0.0",
+                    "PlistPath": "Contents/Info.plist",
+                }
+            )
+        cfg["Kernel"]["Add"] = new_kernel_add
+        plistlib.dump(cfg, config_plist.open("wb"), sort_keys=False)
+
+        with tempfile.TemporaryDirectory() as stage_tmp:
+            bundle_root = Path(stage_tmp) / "T2-Tahoe-Test-EFI"
+            bundle_root.mkdir()
+            shutil.copytree(efi_dir, bundle_root / "EFI")
+            overrides_dir = bundle_root / "Model-Overrides"
+            overrides_dir.mkdir()
+
+            mbp151_cfg = plistlib.loads(plistlib.dumps(cfg, sort_keys=False))
+            mbp151_cfg["NVRAM"]["Add"]["4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102"]["OCLP-Model"] = "MacBookPro15,1"
+            mbp151_cfg["NVRAM"]["Add"].setdefault("FA4CE28D-B62F-4C99-9CC3-6815686E30F9", {})[
+                "gpu-power-prefs"
+            ] = b"\x01\x00\x00\x00"
+            mbp151_plist = overrides_dir / "MacBookPro15.1-config.plist"
+            plistlib.dump(mbp151_cfg, mbp151_plist.open("wb"), sort_keys=False)
+
+            imacpro_cfg = plistlib.loads(plistlib.dumps(cfg, sort_keys=False))
+            imacpro_cfg["NVRAM"]["Add"]["4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102"]["OCLP-Model"] = "iMacPro1,1"
+            for k in imacpro_cfg["Kernel"]["Add"]:
+                if k.get("BundlePath") == "IOS3XeFamily.kext":
+                    k["Enabled"] = True
+            imacpro_plist = overrides_dir / "iMacPro1.1-config.plist"
+            plistlib.dump(imacpro_cfg, imacpro_plist.open("wb"), sort_keys=False)
+
+            expected_args = ["-no_compat_check", "msgbuf=1048576", "-t2dbg"]
+            _validate_t2_diag_config(
+                c.ocvalidate_path,
+                bundle_root / "EFI/OC/config.plist",
+                "T2-Tahoe-Test default",
+                expected_args,
+                require_t2tf=True,
+            )
+            _validate_t2_diag_config(
+                c.ocvalidate_path,
+                mbp151_plist,
+                "T2-Tahoe-Test MacBookPro15,1 override",
+                expected_args,
+                require_gpu_prefs=True,
+                require_t2tf=True,
+            )
+            _validate_t2_diag_config(
+                c.ocvalidate_path,
+                imacpro_plist,
+                "T2-Tahoe-Test iMacPro1,1 override",
+                expected_args,
+                require_t2tf=True,
+                require_ios3xe=True,
+            )
+
+            _copy_if_present(collector, bundle_root / collector.name)
+            _copy_if_present(T2TAHOEFIXUP_LICENSE, bundle_root / T2TAHOEFIXUP_LICENSE.name)
+            _copy_if_present(readme, bundle_root / readme.name)
+            zip_out = out_dir / "T2-Tahoe-Test-EFI.zip"
+            _package_zip(bundle_root.parent, zip_out)
+        print(f"Built & validated T2TahoeFixup {t2tf_version} test EFI: {zip_out}")
+    finally:
+        shutil.rmtree(cleanup_constants.build_path, ignore_errors=True)
+
+
+def build_diagnostic_efis(
+    out_dir: Path,
+    models: list[str],
+    *,
+    t2tahoefixup_zip: Path = DEFAULT_T2TAHOEFIXUP_ZIP,
+    include_tahoe_test_efi: bool = True,
+) -> None:
     kit_dir = Path(__file__).resolve().parent
     collector = REPO_ROOT / "tools/diagnostics/Collect-OCLP-Diagnostics.command"
     readme = kit_dir / "README.md"
@@ -61,6 +348,8 @@ def build_diagnostic_efis(out_dir: Path, models: list[str]) -> None:
         raise FileNotFoundError(f"Unified collector script not found: {collector}")
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    for stale in list(out_dir.glob("*.zip")) + list(out_dir.glob("*.command")):
+        stale.unlink()
 
     # Publish the standalone collector script alongside the native capture zip for curl/direct use.
     _copy_if_present(collector, out_dir / collector.name)
@@ -93,48 +382,18 @@ def build_diagnostic_efis(out_dir: Path, models: list[str]) -> None:
             config_plist = c.opencore_release_folder / "EFI/OC/config.plist"
 
             cfg = plistlib.load(config_plist.open("rb"))
-            cfg["Misc"]["Boot"]["LauncherOption"] = "Disabled"
-            cfg["UEFI"]["APFS"]["HideVerbose"] = False
-            apple_nvram = cfg["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"]
-            boot_args_tokens = apple_nvram.get("boot-args", "").split()
-            if "-no_compat_check" not in boot_args_tokens:
-                boot_args_tokens.append("-no_compat_check")
-            apple_nvram["boot-args"] = " ".join(boot_args_tokens)
+            _apply_safe_diag_defaults(cfg, model, ["-no_compat_check", "msgbuf=1048576"])
             if model == "MacBookPro15,1":
                 cfg["NVRAM"]["Add"].setdefault("FA4CE28D-B62F-4C99-9CC3-6815686E30F9", {})["gpu-power-prefs"] = b"\x01\x00\x00\x00"
             plistlib.dump(cfg, config_plist.open("wb"), sort_keys=False)
 
-            result = subprocess.run(
-                [c.ocvalidate_path, str(config_plist)],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
+            _validate_t2_diag_config(
+                c.ocvalidate_path,
+                config_plist,
+                model,
+                ["-no_compat_check", "msgbuf=1048576"],
+                require_gpu_prefs=(model == "MacBookPro15,1"),
             )
-            if result.returncode != 0:
-                raise RuntimeError(f"ocvalidate failed for {model}:\n{result.stdout}")
-
-            cfg = plistlib.load(config_plist.open("rb"))
-            if cfg["Misc"]["Debug"]["Target"] != 0x43:
-                raise RuntimeError(f"Unexpected OpenCore Debug Target for {model}: {cfg['Misc']['Debug']['Target']}")
-            if cfg["Misc"]["Boot"]["LauncherOption"] != "Disabled":
-                raise RuntimeError(f"Unexpected LauncherOption for {model}: {cfg['Misc']['Boot']['LauncherOption']}")
-            if cfg["NVRAM"]["WriteFlash"] is not False:
-                raise RuntimeError(f"Expected WriteFlash=False for {model}")
-            if cfg["UEFI"]["APFS"]["HideVerbose"] is not False:
-                raise RuntimeError(f"Expected APFS HideVerbose=False for {model}")
-            if model == "MacBookPro15,1":
-                gpp = cfg["NVRAM"]["Add"].get("FA4CE28D-B62F-4C99-9CC3-6815686E30F9", {}).get("gpu-power-prefs")
-                if gpp != b"\x01\x00\x00\x00":
-                    raise RuntimeError(f"Missing gpu-power-prefs iGPU routing for {model}: {gpp!r}")
-            final_boot_args = cfg["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"].get("boot-args", "").split()
-            if "-no_compat_check" not in final_boot_args:
-                raise RuntimeError(f"Missing -no_compat_check in boot-args for {model}")
-            arv_patches = [
-                p for p in cfg.get("Booter", {}).get("Patch", [])
-                if p.get("Comment") == "Redirect T2 ARV root-hash manifest to x86legacyap" and p.get("Enabled") is True
-            ]
-            if not arv_patches:
-                raise RuntimeError(f"Missing enabled T2 ARV x86legacyap Booter patch for {model}")
 
             asset_model = model.replace(",", ".")
             zip_name = f"{asset_model}-Diag-EFI.zip"
@@ -148,6 +407,9 @@ def build_diagnostic_efis(out_dir: Path, models: list[str]) -> None:
             print(f"Built & validated: {out_dir / zip_name}")
     finally:
         shutil.rmtree(cleanup_constants.build_path, ignore_errors=True)
+
+    if include_tahoe_test_efi:
+        build_tahoe_test_efi(out_dir, t2tahoefixup_zip, collector, readme)
 
 
 def main() -> int:
@@ -164,8 +426,24 @@ def main() -> int:
         default=TARGET_MODELS,
         help="T2 SMBIOS identifiers to package",
     )
+    parser.add_argument(
+        "--t2tahoefixup-zip",
+        type=Path,
+        default=DEFAULT_T2TAHOEFIXUP_ZIP,
+        help="Path to T2TahoeFixup Release zip for T2-Tahoe-Test-EFI.zip",
+    )
+    parser.add_argument(
+        "--skip-tahoe-test-efi",
+        action="store_true",
+        help="Skip building T2-Tahoe-Test-EFI.zip",
+    )
     args = parser.parse_args()
-    build_diagnostic_efis(args.out, args.models)
+    build_diagnostic_efis(
+        args.out,
+        args.models,
+        t2tahoefixup_zip=args.t2tahoefixup_zip,
+        include_tahoe_test_efi=not args.skip_tahoe_test_efi,
+    )
     return 0
 
 
