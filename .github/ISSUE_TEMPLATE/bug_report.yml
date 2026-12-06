@@ -62,5 +62,5 @@ body:
     id: logs
     attributes:
       label: Logs, panic report, or diagnostic bundle
-      description: Download and run [Collect-OCLP-Diagnostics.command](https://github.com/cook0001/T2-OCLP-RnD/releases/tag/t2-volunteer-kit-v1) (from `tools/diagnostics/`), then drag-and-drop the generated `oclp-diag-*.zip` file(s) here along with the paste-ready snippet from `SUMMARY.md`. You can also paste panic traces or OCLP logs directly.
+      description: Collect a bundle with [PatchCraft Diagnostics](https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest) (enable **Redact hardware identifiers** / `--redact-identifiers` for public issues), then drag-and-drop the generated `patchcraft-diag-*.zip` file(s) here along with the paste-ready snippet from `SUMMARY.md`. You can also paste panic traces or OpenCore logs directly.
       render: text

@@ -18,45 +18,45 @@ sysctl -n hw.model
 
 ## Direct Downloads
 
-Release page: https://github.com/cook0001/T2-OCLP-RnD/releases/tag/t2-volunteer-kit-v1
+- **Diagnostics App & Recovery Collector (`Mode 1` / `Mode 3`)**: [PatchCraft Diagnostics Releases](https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest) (`PatchCraft-Diagnostics-*.dmg` / `.zip` + standalone `Collect-PatchCraft-Diagnostics.command`)
+- **Mode 2 Debug USB EFIs & Tahoe Test EFI**: https://github.com/cook0001/T2-OCLP-RnD/releases/tag/t2-volunteer-kit-v1
 
 | Model / Kit | Purpose | Direct Download |
 |---|---|---|
-| All T2 Macs (`Mode 1` / `Mode 3`) | Read-only collector + guide | [T2-Native-Capture-Kit.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/T2-Native-Capture-Kit.zip) |
-| Standalone script | Direct `curl` / Terminal run | [Collect-OCLP-Diagnostics.command](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/Collect-OCLP-Diagnostics.command) |
-| `iMacPro1,1` (`Mode 2`) | External USB Debug EFI + collector | [iMacPro1.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/iMacPro1.1-Diag-EFI.zip) |
-| `MacBookAir8,1` (`Mode 2`) | External USB Debug EFI + collector | [MacBookAir8.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookAir8.1-Diag-EFI.zip) |
-| `MacBookAir8,2` (`Mode 2`) | External USB Debug EFI + collector | [MacBookAir8.2-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookAir8.2-Diag-EFI.zip) |
-| `MacBookAir9,1` (`Mode 2`) | External USB Debug EFI + collector | [MacBookAir9.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookAir9.1-Diag-EFI.zip) |
-| `MacBookPro15,1` (`Mode 2`) | External USB Debug EFI + collector | [MacBookPro15.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookPro15.1-Diag-EFI.zip) |
-| `MacBookPro15,2` (`Mode 2`) | External USB Debug EFI + collector | [MacBookPro15.2-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookPro15.2-Diag-EFI.zip) |
-| `MacBookPro15,3` (`Mode 2`) | External USB Debug EFI + collector | [MacBookPro15.3-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookPro15.3-Diag-EFI.zip) |
-| `MacBookPro15,4` (`Mode 2`) | External USB Debug EFI + collector | [MacBookPro15.4-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookPro15.4-Diag-EFI.zip) |
-| `MacBookPro16,3` (`Mode 2`) | External USB Debug EFI + collector | [MacBookPro16.3-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookPro16.3-Diag-EFI.zip) |
-| `Macmini8,1` (`Mode 2`) | External USB Debug EFI + collector | [Macmini8.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/Macmini8.1-Diag-EFI.zip) |
+| All T2 Macs (`Mode 1` / `Mode 3`) | Signed macOS diagnostics app & Recovery collector | [PatchCraft Diagnostics (latest)](https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest) |
+| Standalone script | Direct `curl` / Terminal / RecoveryOS run | [Collect-PatchCraft-Diagnostics.command](https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest/download/Collect-PatchCraft-Diagnostics.command) |
+| `iMacPro1,1` (`Mode 2`) | External USB Debug EFI | [iMacPro1.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/iMacPro1.1-Diag-EFI.zip) |
+| `MacBookAir8,1` (`Mode 2`) | External USB Debug EFI | [MacBookAir8.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookAir8.1-Diag-EFI.zip) |
+| `MacBookAir8,2` (`Mode 2`) | External USB Debug EFI | [MacBookAir8.2-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookAir8.2-Diag-EFI.zip) |
+| `MacBookAir9,1` (`Mode 2`) | External USB Debug EFI | [MacBookAir9.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookAir9.1-Diag-EFI.zip) |
+| `MacBookPro15,1` (`Mode 2`) | External USB Debug EFI | [MacBookPro15.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookPro15.1-Diag-EFI.zip) |
+| `MacBookPro15,2` (`Mode 2`) | External USB Debug EFI | [MacBookPro15.2-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookPro15.2-Diag-EFI.zip) |
+| `MacBookPro15,3` (`Mode 2`) | External USB Debug EFI | [MacBookPro15.3-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookPro15.3-Diag-EFI.zip) |
+| `MacBookPro15,4` (`Mode 2`) | External USB Debug EFI | [MacBookPro15.4-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookPro15.4-Diag-EFI.zip) |
+| `MacBookPro16,3` (`Mode 2`) | External USB Debug EFI | [MacBookPro16.3-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/MacBookPro16.3-Diag-EFI.zip) |
+| `Macmini8,1` (`Mode 2`) | External USB Debug EFI | [Macmini8.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/Macmini8.1-Diag-EFI.zip) |
 | All 10 dropped T2 Macs (`Tahoe Test`) | External USB EFI with open-source `T2TahoeFixup 1.1.0` | [T2-Tahoe-Test-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/T2-Tahoe-Test-EFI.zip) |
 
-`Collect-OCLP-Diagnostics.command` uses only built-in macOS `zsh` and system utilities (no Python, Homebrew, or Xcode Command Line Tools required). If Finder blocks double-clicking the unsigned `.command` file, right-click -> Open, or run `zsh ./Collect-OCLP-Diagnostics.command` in Terminal.
+`PatchCraft Diagnostics.app` is a signed and Apple-notarized Universal2 macOS app (macOS 10.13+). Its standalone collector script (`Collect-PatchCraft-Diagnostics.command`) uses only built-in macOS `zsh` and system utilities (no Python, Homebrew, or Xcode Command Line Tools required) and can be exported onto a USB drive directly from the app via **Logs & Tools -> Export Collector Script for Recovery...**.
 
-> **Administrator (`sudo`) Privileges:** Full T2 diagnostics require `sudo` / administrator privileges on normal macOS to capture `dmesg` (`t2_boot_signals.txt`), mount and inspect EFI and all APFS `Preboot` volumes read-only (`all_preboot.txt`), copy protected `/var/log` files, and read root-only `ProxiedDevice-Bridge` / `PanicReporter` logs. Approve the admin prompt when asked, pass `--sudo`, or run `sudo zsh ./Collect-OCLP-Diagnostics.command`. (In macOS Recovery Terminal, commands already run as `root`.)
+> **Administrator (`sudo`) Privileges:** Full T2 diagnostics require `sudo` / administrator privileges on normal macOS to capture `dmesg` (`t2_boot_signals.txt`), mount and inspect EFI and all APFS `Preboot` volumes read-only (`all_preboot.txt`), copy protected `/var/log` files, and read root-only `ProxiedDevice-Bridge` / `PanicReporter` logs. Approve the admin prompt in the app or run `sudo zsh ./Collect-PatchCraft-Diagnostics.command`. (In macOS Recovery Terminal, commands already run as `root`.)
 
 ## Mode 1: Native Hardware and USB Map Capture (Start Here)
 
 Run this on your normal **Sonoma or Sequoia** install. No reboot, no SIP changes, and no USB installer required:
 
-1. **Before running the script**, briefly plug a USB drive, mouse, or USB-C adapter into **every physical USB-A, USB-C, and Thunderbolt port** on your Mac (test both a USB 2.0 device and a USB 3.0 device if available). On T2 Macs, unused Thunderbolt USB controllers power down and will not appear in IORegistry until awakened.
-2. Unzip `T2-Native-Capture-Kit.zip` and double-click `Collect-OCLP-Diagnostics.command`, or run in Terminal:
+1. **Before running the collector**, briefly plug a USB drive, mouse, or USB-C adapter into **every physical USB-A, USB-C, and Thunderbolt port** on your Mac (test both a USB 2.0 device and a USB 3.0 device if available). On T2 Macs, unused Thunderbolt USB controllers power down and will not appear in IORegistry until awakened.
+2. Open **PatchCraft Diagnostics.app** (from [PatchCraft Diagnostics Releases](https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest)), or run the standalone collector in Terminal:
 
    ```sh
-   curl -fsSLO https://github.com/cook0001/T2-OCLP-RnD/releases/download/t2-volunteer-kit-v1/Collect-OCLP-Diagnostics.command
-   sudo zsh ./Collect-OCLP-Diagnostics.command
+   curl -fsSLO https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest/download/Collect-PatchCraft-Diagnostics.command
+   curl -fsSLO https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest/download/SHA256SUMS.txt
+   grep Collect-PatchCraft-Diagnostics.command SHA256SUMS.txt | shasum -a 256 -c -
+   sudo zsh ./Collect-PatchCraft-Diagnostics.command --redact-identifiers
    ```
 
-3. Follow the brief prompts:
-   - Enter your capture mode and any hardware notes (for example, `Mode 1 native Sequoia, all USB ports woken`).
-   - Full capture requires `sudo` / administrator privileges (for `dmesg` boot signals, read-only EFI/Preboot inspection, protected `/var/log`, and `ProxiedDevice-Bridge` / `PanicReporter` logs). Skipping the admin prompt still captures basic unprivileged hardware/USB tables for Mode 1.
-   - Skip screenshots or capture/attach anything relevant.
-4. Upload all generated `oclp-diag-*.zip` files written to your Desktop (revealed in Finder when done). If the archive exceeds 24 MB, the collector automatically splits it into 2–3 GitHub-uploadable `.zip` parts.
+3. Select your stage/notes (for example, `Mode 1 native Sequoia, all USB ports woken`), check **Redact hardware identifiers** before posting publicly, and approve the admin prompt for full EFI/Preboot/`dmesg` capture (skipping still captures basic unprivileged hardware/USB tables).
+4. Upload all generated `patchcraft-diag-*.zip` files written to your Desktop (revealed in Finder when done). If the archive exceeds 24 MB, the collector automatically splits it into GitHub-uploadable `.zip` parts.
 
 What Mode 1 gives us:
 - Exact board IDs (`IODeviceTree`), Intel/AMD GPU PCI IDs, Broadcom Wi-Fi/BT, Ethernet, NVMe, and T2 coprocessor PCI info.
@@ -83,34 +83,34 @@ By default, T2 Macs block booting `EFI Boot` from external USB drives:
    - This config uses OpenCore DEBUG (`Target=0x43`, `DisplayLevel=0x80000042`), `LauncherOption=Disabled` and `NVRAM WriteFlash=False` (so your internal disk boot order and NVRAM stay untouched), `APFS HideVerbose=False` (so early `boot.efi` messages remain visible), verbose `-v`, `msgbuf=1048576` (1 MB kernel `dmesg` buffer so early `AppleKeyStore` / SEP lines stay intact), `-no_compat_check`, `-liludbgall liludump=90`, `DebugEnhancer.kext`, `SecureBootModel=Disabled`, `ProtocolOverrides -> DataHub=False` and `UpdateSMBIOS=False` (preserving `apple-coprocessor-version = 0x20000` for T2 SEP keybag unwrapping), `gpu-power-prefs` iGPU routing on `MacBookPro15,1`, and the `x86legacyap` `Booter -> Patch` for Tahoe APFS root-hash manifest lookups.
 3. Reboot holding **`Option` (`Alt`)**, select **`EFI Boot`**, and attempt booting your **external Tahoe installer or external test volume**.
 4. If macOS kernel panics or hangs after OpenCore hands off to the kernel, **take a clear photo of the screen** showing the panic backtrace (`AppleSEPManager`, `AppleKeyStore`, `IOBufferCopyController`, `AppleCredentialManager`, etc.).
-5. **If internal APFS volumes fail to mount or Tahoe panics before userspace**, reboot into **macOS Recovery** through the same USB `EFI Boot` (`Option` -> `EFI Boot` -> Recovery), open **Utilities -> Terminal**, and run:
+5. **If internal APFS volumes fail to mount or Tahoe panics before userspace**, first export `Collect-PatchCraft-Diagnostics.command` onto the USB drive (via **Logs & Tools -> Export Collector Script for Recovery...** in PatchCraft Diagnostics or `curl` from [PatchCraft Diagnostics Releases](https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest)), reboot into **macOS Recovery** through the same USB `EFI Boot` (`Option` -> `EFI Boot` -> Recovery), open **Utilities -> Terminal**, and run:
 
    ```sh
-   zsh /Volumes/<USB>/Collect-OCLP-Diagnostics.command --out /Volumes/<USB>
+   zsh /Volumes/<USB>/Collect-PatchCraft-Diagnostics.command --terminal --redact-identifiers --out /Volumes/<USB>
    ```
 
-   Running the collector (`v1.0.5+`) from RecoveryOS captures early `dmesg` (`AppleKeyStore _sep_enabled`, `AppleCredentialManager eosDeviceType`), `IODeviceTree:/efi/platform` (`apple-coprocessor-version`), NVRAM `aapl,panic-info`, read-only scans of all APFS `Preboot` `.im4m` manifests (even when the encrypted Data volume cannot mount), `ProxiedDevice-Bridge` / `PanicReporter` logs, and the USB's `opencore-*.txt` + `config.plist` onto your USB drive in one pass.
-6. Otherwise, reboot back into your normal internal macOS install with the test USB still plugged in, run `Collect-OCLP-Diagnostics.command`, approve the optional admin prompt (or pass `--efi /Volumes/EFI`), attach any panic screen photo, and upload all generated `oclp-diag-*.zip` files.
+   Running the collector from RecoveryOS captures early `dmesg` (`AppleKeyStore _sep_enabled`, `AppleCredentialManager eosDeviceType`), `IODeviceTree:/efi/platform` (`apple-coprocessor-version`), NVRAM `aapl,panic-info`, read-only scans of all APFS `Preboot` `.im4m` manifests (even when the encrypted Data volume cannot mount), `ProxiedDevice-Bridge` / `PanicReporter` logs, and the USB's `opencore-*.txt` + `config.plist` onto your USB drive in one pass.
+6. Otherwise, reboot back into your normal internal macOS install with the test USB still plugged in, run **PatchCraft Diagnostics.app** (or `Collect-PatchCraft-Diagnostics.command`), approve the admin prompt, attach any panic screen photo, and upload all generated `patchcraft-diag-*.zip` files.
 
 ## Testing Open-Source `T2TahoeFixup 1.1.0` (`T2-Tahoe-Test-EFI.zip`)
 
 `T2-Tahoe-Test-EFI.zip` is a standalone external-USB DEBUG OpenCore profile bundling the open-source BSD-3-Clause `T2TahoeFixup 1.1.0` kext (`MinKernel=25.0.0`, `-t2dbg`, `msgbuf=1048576`) without `RestrictEvents.kext`, paired with the `x86legacyap` `Booter -> Patch` and native DataHub/SMBIOS preservation (`ProtocolOverrides -> DataHub=False`, `UpdateSMBIOS=False`, `Automatic=False`).
 
-1. Format a spare USB drive as **GPT / FAT32** and copy the `EFI` folder from `T2-Tahoe-Test-EFI.zip` onto its `EFI` partition (along with `Collect-OCLP-Diagnostics.command`).
+1. Format a spare USB drive as **GPT / FAT32** and copy the `EFI` folder from `T2-Tahoe-Test-EFI.zip` onto its `EFI` partition (and optionally export `Collect-PatchCraft-Diagnostics.command` onto the USB data volume for offline Recovery captures).
 2. **Model-specific overrides** (included in `Model-Overrides/` inside the zip):
    - `MacBookPro15,1`: replace `EFI/OC/config.plist` with `Model-Overrides/MacBookPro15.1-config.plist` (adds iGPU `gpu-power-prefs`).
    - `iMacPro1,1`: replace `EFI/OC/config.plist` with `Model-Overrides/iMacPro1.1-config.plist` (enables `IOS3XeFamily.kext`).
    - All other dropped T2 models (`Macmini8,1`, `MacBookAir8,1/8,2/9,1`, `MacBookPro15,2/15,3/15,4/16,3`): use the default `EFI/OC/config.plist` directly.
 3. Boot via **`Option` -> `EFI Boot`** into a **Tahoe installer, Tahoe Recovery, or external test Tahoe install**.
-4. Capture diagnostics afterward (inside Tahoe if it reaches desktop, or inside Tahoe Recovery booted through the same USB EFI via `zsh /Volumes/<USB>/Collect-OCLP-Diagnostics.command --out /Volumes/<USB>`) so `t2_boot_signals.txt`, `dmesg`, `IODeviceTree:/efi/platform`, and `Lilu_*.txt` confirm `T2TahoeFixup` activation and `AppleKeyStore` `_sep_enabled=1`.
+4. Capture diagnostics afterward (inside Tahoe via **PatchCraft Diagnostics.app**, or inside Tahoe Recovery booted through the same USB EFI via `zsh /Volumes/<USB>/Collect-PatchCraft-Diagnostics.command --terminal --redact-identifiers --out /Volumes/<USB>`) so `t2_boot_signals.txt`, `dmesg`, `IODeviceTree:/efi/platform`, and `Lilu_*.txt` confirm `T2TahoeFixup` activation and `AppleKeyStore` `_sep_enabled=1`.
 
 ## Mode 3: Working or Test `BridgePatcher` Reference Capture
 
 If you have already booted or tested **BridgePatcher** (or another Tahoe T2 boot setup) on an external test volume:
 
-1. Run `Collect-OCLP-Diagnostics.command` with `sudo` / administrator privileges (`sudo zsh ./Collect-OCLP-Diagnostics.command` or approve the admin prompt) so the collector captures your EFI partition and all APFS `Preboot` volumes read-only along with `dmesg`, protected `/var/log`, and `ProxiedDevice-Bridge` / `PanicReporter` logs (or mount the EFI manually and pass `--efi /Volumes/EFI`).
-2. If capturing an unbootable external test volume from macOS Recovery or another macOS install, pass `--target "/Volumes/<TestVolume>"` so target-volume `SystemVersion.plist`, `/Library/Extensions`, KDKs, panics, and logs are included too.
-3. Upload the generated `oclp-diag-*.zip` file(s). It captures:
+1. Run **PatchCraft Diagnostics.app** (or `sudo zsh ./Collect-PatchCraft-Diagnostics.command --redact-identifiers`) with administrator privileges so the collector captures your EFI partition and all APFS `Preboot` volumes read-only along with `dmesg`, protected `/var/log`, and `ProxiedDevice-Bridge` / `PanicReporter` logs.
+2. If capturing an unbootable external test volume from macOS Recovery or another macOS install, select it in the app's **Target Volume** picker or pass `--target-volume "/Volumes/<TestVolume>"` so target-volume `SystemVersion.plist`, `/Library/Extensions`, KDKs, panics, and logs are included too.
+3. Upload the generated `patchcraft-diag-*.zip` file(s). It captures:
    - Sanitized `EFI/OC/config.plist` (`ACPI->Add`, `Kernel->Block/Patch/Add`, `NVRAM boot-args`, `SecureBootModel`) and kext version inventory
    - `opencore-*.txt` and `Lilu_*.txt` logs
    - Loaded kexts (`kmutil showloaded` / `kextstat`), `/Library/Extensions`, `csrutil status`, `authenticated-root status`, APFS snapshot layout, T2 ARV / `Preboot` `.im4m` manifest & `boot.efi` `SBGMFNS` status (`t2_arv_status.txt`), and `dmesg`
@@ -118,16 +118,16 @@ If you have already booted or tested **BridgePatcher** (or another Tahoe T2 boot
 
 ## Privacy and Redaction
 
-Before zipping, `Collect-OCLP-Diagnostics.command` automatically removes or replaces:
-- `SystemSerialNumber`, `MLB`, `SystemUUID`, `ROM`, `BoardSerialNumber`, `IOPlatformSerialNumber`, `IOPlatformUUID`, Hardware UUID, Provisioning UDID, and USB serial numbers (across text logs, `config.plist`, and `ioreg` XML)
-- MAC addresses, Find My / iCloud NVRAM tokens (`fmm-mobileme-token-*`), `OCLP-Spoofed-SN`, and `OCLP-Spoofed-MLB`
-- Computer name, user full name, local hostname, Wi-Fi SSIDs/BSSIDs/passphrases, email addresses, and local `/Users/<username>` paths (preserving `/Users/Shared`)
+Before zipping, PatchCraft Diagnostics always removes or replaces:
+- MAC addresses, Bluetooth controller info, Find My / iCloud NVRAM tokens (`fmm-mobileme-token-*`), Wi-Fi SSIDs/BSSIDs/passphrases, network signatures, computer and user names, email addresses, and local `/Users/<username>` paths (preserving `/Users/Shared`).
 
-You can unzip and inspect every file before uploading. See [tools/diagnostics/README.md](../tools/diagnostics/README.md) for all CLI flags and RecoveryOS instructions.
+Hardware identifiers (`SystemSerialNumber`, `MLB`, `ROM`, `SystemUUID`, `BoardSerialNumber`, `IOPlatformSerialNumber`, `IOPlatformUUID`, spoofed serial NVRAM keys, and OpenCore `ApECID`) are kept by default for private T2 research. Enable **Redact hardware identifiers** in the app (or pass `--redact-identifiers` on the CLI) before posting to a public GitHub issue.
+
+You can unzip and inspect every file before uploading. See [cook0001/PatchCraft-Diagnostics](https://github.com/cook0001/PatchCraft-Diagnostics) for all CLI flags and RecoveryOS instructions.
 
 ## Where to Post Your Bundle
 
-Post your `oclp-diag-*.zip` file(s) (along with the paste-ready snippet from `SUMMARY.md`) on this repository's **Issues** tab:
+Post your `patchcraft-diag-*.zip` file(s) (along with the paste-ready snippet from `SUMMARY.md`) on this repository's **Issues** tab:
 - **Repository Issues**: https://github.com/cook0001/T2-OCLP-RnD/issues
   - Reply to the pinned **`[T2 OCLP R&D] Post Your T2 Mac Diagnostic Bundles Here`** thread, or open **New Issue -> T2 Mac Volunteer Data**.
   - Include your `hw.model`, capture mode (`Mode 1` / `Mode 2` / `Mode 3`), and macOS version(s) tested.
@@ -135,18 +135,18 @@ Post your `oclp-diag-*.zip` file(s) (along with the paste-ready snippet from `SU
 
 ## Maintainer Quick Reference
 
-Inspect any volunteer bundle (single `.zip`, split `.zip` parts, or extracted directory) and generate a draft `USBMaps/<Model>.plist` using the unified triage CLI:
+Inspect any volunteer bundle (single `.zip`, split `.zip` parts, or extracted directory) and generate a draft `USBMaps/<Model>.plist` using `tools/triage_bundle.py` from [cook0001/PatchCraft-Diagnostics](https://github.com/cook0001/PatchCraft-Diagnostics):
 
 ```sh
 # Print triage summary (including PCI/T2 devices, USB ports, EFI Kernel->Block/Patch/Add, panics) and export draft USB map
-python3 tools/diagnostics/triage_bundle.py ~/Downloads/oclp-diag-*.zip --usb-out draft_usb.plist
+python3 tools/triage_bundle.py ~/Downloads/patchcraft-diag-*.zip --usb-out draft_usb.plist
 
 # Machine-readable JSON summary
-python3 tools/diagnostics/triage_bundle.py ~/Downloads/oclp-diag-*.zip --json
+python3 tools/triage_bundle.py ~/Downloads/patchcraft-diag-*.zip --json
 
 # Search across all logs without extracting
-python3 tools/diagnostics/triage_bundle.py ~/Downloads/oclp-diag-*.zip --grep "AppleSEP|IOBufferCopy|Bridge" -i
+python3 tools/triage_bundle.py ~/Downloads/patchcraft-diag-*.zip --grep "AppleSEP|IOBufferCopy|Bridge" -i
 
 # Audit redaction before archiving
-python3 tools/diagnostics/triage_bundle.py ~/Downloads/oclp-diag-*.zip --check-redaction
+python3 tools/triage_bundle.py ~/Downloads/patchcraft-diag-*.zip --check-redaction
 ```

@@ -2,10 +2,9 @@
 >
 > Helping research macOS Tahoe support for Tahoe-dropped Intel T2 Macs (`iMacPro1,1`, `MacBookAir8,1/8,2/9,1`, `MacBookPro15,1–15,4`, `MacBookPro16,3`, `Macmini8,1`)?
 > - **Instructions & Mode 1/2/3 Guide**: [t2-volunteer-kit/README.md](./t2-volunteer-kit/README.md)
-> - **Collector Tool (`Collect-OCLP-Diagnostics.command`)**: [tools/diagnostics/README.md](./tools/diagnostics/README.md)
-> - **Mode 1 Quick Run (Sonoma/Sequoia, read-only)**: run `zsh ./tools/diagnostics/Collect-OCLP-Diagnostics.command`
-> - **Volunteer Kit & Mode 2 Debug EFI Downloads**: [t2-volunteer-kit-v1 Release](https://github.com/cook0001/T2-OCLP-RnD/releases/tag/t2-volunteer-kit-v1)
-> - **Post Your `oclp-diag-*.zip` Bundle**: [Collection Thread (Issue #1)](https://github.com/cook0001/T2-OCLP-RnD/issues/1) | [All Issues](https://github.com/cook0001/T2-OCLP-RnD/issues)
+> - **Diagnostics App & Recovery Collector**: [PatchCraft Diagnostics](https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest) (`PatchCraft Diagnostics.app` + standalone `Collect-PatchCraft-Diagnostics.command`)
+> - **Mode 2 Debug USB EFIs & Tahoe Test EFI**: [t2-volunteer-kit-v1 Release](https://github.com/cook0001/T2-OCLP-RnD/releases/tag/t2-volunteer-kit-v1)
+> - **Post Your `patchcraft-diag-*.zip` Bundle**: [Collection Thread (Issue #1)](https://github.com/cook0001/T2-OCLP-RnD/issues/1) | [All Issues](https://github.com/cook0001/T2-OCLP-RnD/issues)
 
 ---
 

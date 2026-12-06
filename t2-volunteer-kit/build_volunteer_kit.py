@@ -188,7 +188,6 @@ def _package_zip(source_dir: Path, zip_path: Path) -> None:
 def build_tahoe_test_efi(
     out_dir: Path,
     t2tahoefixup_zip: Path,
-    collector: Path,
     readme: Path,
 ) -> None:
     if not t2tahoefixup_zip.is_file():
@@ -323,7 +322,6 @@ def build_tahoe_test_efi(
                 require_ios3xe=True,
             )
 
-            _copy_if_present(collector, bundle_root / collector.name)
             _copy_if_present(T2TAHOEFIXUP_LICENSE, bundle_root / T2TAHOEFIXUP_LICENSE.name)
             _copy_if_present(readme, bundle_root / readme.name)
             zip_out = out_dir / "T2-Tahoe-Test-EFI.zip"
@@ -341,26 +339,11 @@ def build_diagnostic_efis(
     include_tahoe_test_efi: bool = True,
 ) -> None:
     kit_dir = Path(__file__).resolve().parent
-    collector = REPO_ROOT / "tools/diagnostics/Collect-OCLP-Diagnostics.command"
     readme = kit_dir / "README.md"
-
-    if not collector.is_file():
-        raise FileNotFoundError(f"Unified collector script not found: {collector}")
 
     out_dir.mkdir(parents=True, exist_ok=True)
     for stale in list(out_dir.glob("*.zip")) + list(out_dir.glob("*.command")):
         stale.unlink()
-
-    # Publish the standalone collector script alongside the native capture zip for curl/direct use.
-    _copy_if_present(collector, out_dir / collector.name)
-
-    with tempfile.TemporaryDirectory() as native_tmp:
-        native_root = Path(native_tmp) / "T2-Native-Capture-Kit"
-        native_root.mkdir()
-        _copy_if_present(collector, native_root / collector.name)
-        _copy_if_present(readme, native_root / readme.name)
-        _package_zip(native_root.parent, out_dir / "T2-Native-Capture-Kit.zip")
-    print(f"Built native capture kit: {out_dir / 'T2-Native-Capture-Kit.zip'}")
 
     cleanup_constants = constants.Constants()
     try:
@@ -401,7 +384,6 @@ def build_diagnostic_efis(
                 bundle_root = Path(stage_tmp) / f"{asset_model}-Diag-EFI"
                 bundle_root.mkdir()
                 shutil.copytree(c.opencore_release_folder / "EFI", bundle_root / "EFI")
-                _copy_if_present(collector, bundle_root / collector.name)
                 _copy_if_present(readme, bundle_root / readme.name)
                 _package_zip(bundle_root.parent, out_dir / zip_name)
             print(f"Built & validated: {out_dir / zip_name}")
@@ -409,7 +391,7 @@ def build_diagnostic_efis(
         shutil.rmtree(cleanup_constants.build_path, ignore_errors=True)
 
     if include_tahoe_test_efi:
-        build_tahoe_test_efi(out_dir, t2tahoefixup_zip, collector, readme)
+        build_tahoe_test_efi(out_dir, t2tahoefixup_zip, readme)
 
 
 def main() -> int:

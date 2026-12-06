@@ -8,8 +8,8 @@ body:
       value: |
         Thank you for helping gather real hardware data for Intel T2 Macs (`iMacPro1,1`, `MacBookAir8,1/8,2/9,1`, `MacBookPro15,1–15,4`, `MacBookPro16,3`, `Macmini8,1`).
 
-        1. Download and run `Collect-OCLP-Diagnostics.command` from the [t2-volunteer-kit-v1 release](https://github.com/cook0001/T2-OCLP-RnD/releases/tag/t2-volunteer-kit-v1) (see [t2-volunteer-kit/README.md](https://github.com/cook0001/T2-OCLP-RnD/blob/rd/2018-mac-support/t2-volunteer-kit/README.md)).
-        2. Drag and drop all generated `oclp-diag-*.zip` files into the **Bundle Attachment** box below (bundles over 24 MB are automatically split into GitHub-uploadable parts; Serial/MLB/SystemUUID/ROM/MAC/Wi-Fi SSIDs/emails/usernames are automatically removed).
+        1. Download and run [PatchCraft Diagnostics](https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest) (either the notarized macOS app or standalone `Collect-PatchCraft-Diagnostics.command`; Mode 2 Debug USB EFIs are in [t2-volunteer-kit-v1](https://github.com/cook0001/T2-OCLP-RnD/releases/tag/t2-volunteer-kit-v1) — see [t2-volunteer-kit/README.md](https://github.com/cook0001/T2-OCLP-RnD/blob/rd/2018-mac-support/t2-volunteer-kit/README.md)).
+        2. Enable **Redact hardware identifiers** (or pass `--redact-identifiers`) when posting to a public issue. Drag and drop all generated `patchcraft-diag-*.zip` files into the **Bundle Attachment** box below (bundles over 24 MB split automatically into GitHub-uploadable parts; MAC addresses, Wi-Fi SSIDs, emails, and usernames are always redacted).
   - type: dropdown
     id: model
     attributes:
@@ -52,7 +52,7 @@ body:
     attributes:
       label: Pre-Capture Checks
       options:
-        - label: "Mode 1: I briefly plugged a USB device into every USB-A / USB-C / Thunderbolt port before running Collect-OCLP-Diagnostics.command so all XHCI controllers appeared in IORegistry."
+        - label: "Mode 1: I briefly plugged a USB device into every USB-A / USB-C / Thunderbolt port before running PatchCraft Diagnostics so all XHCI controllers appeared in IORegistry."
         - label: "Mode 2 / 3: I used a separate test USB/external volume (internal drive untouched) and either approved the optional admin prompt or passed `--efi /Volumes/EFI`."
   - type: textarea
     id: summary-snippet
@@ -63,8 +63,8 @@ body:
   - type: textarea
     id: bundle
     attributes:
-      label: Bundle Attachment (`oclp-diag-*.zip`) & Panic Photo
-      description: Drag and drop all generated `oclp-diag-*.zip` files here (attach every part if split). For Mode 2 hangs/panics, also attach a photo of the verbose panic screen if not already inside `screenshots/`.
+      label: Bundle Attachment (`patchcraft-diag-*.zip`) & Panic Photo
+      description: Drag and drop all generated `patchcraft-diag-*.zip` files here (attach every part if split). For Mode 2 hangs/panics, also attach a photo of the verbose panic screen if not already inside `screenshots/`.
     validations:
       required: true
   - type: textarea
