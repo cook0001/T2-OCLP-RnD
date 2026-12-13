@@ -21,8 +21,8 @@ MAIN_MENU = {
     "build_desc": "Build an OpenCore configuration and\ninstall it to an internal or USB drive.",
     "installer_title": "Create macOS Installer",
     "installer_desc": "Download macOS or flash an existing\ninstaller onto a USB drive.",
-    "patch_title": "Post-Install Root Patch",
-    "patch_desc": "Install hardware drivers and root\npatches after macOS installation.",
+    "patch_title": "Post-Install & T2 Status",
+    "patch_desc": "Verify sealed SSV status, run T2\npre-flight, or stage BCM4355 Wi-Fi.",
     "help_title": "Help & Resources",
     "help_desc": "Guides, troubleshooting docs, and\ncommunity support links.",
     "settings": "Settings",
@@ -68,11 +68,13 @@ ABOUT = {
 
 HELP = {
     "title": "Help & Support Resources",
-    "subtitle": "Guides and community resources for OpenCore Legacy Patcher:",
-    "official_guide": "Official Guide",
+    "subtitle": "Documentation and support links for T2-OCLP-RnD (Apple T2 Macs):",
+    "t2_repo": "T2-OCLP-RnD Repository & Docs",
+    "t2_kext_docs": "T2TahoeFixup Documentation",
+    "report_issue": "Report Issue / T2 Diagnostics",
+    "official_guide": "Upstream OCLP Reference Guide",
     "ocpbp_guide": "Offline Recovery Guide (OCPBP)",
-    "phone_support": "Official Phone Support",
-    "discord": "Community Discord Server",
+    "discord": "Unsupported Mac Discord",
 }
 
 DOWNLOAD = {
@@ -123,10 +125,13 @@ INSTALL_OC = {
 }
 
 SYS_PATCH = {
-    "display_title": "Post-Install Root Patch",
-    "fetching": "Detecting applicable patches for this Mac...",
+    "display_title": "Post-Install & T2 Status",
+    "fetching": "Checking T2 hardware and root volume status...",
     "available": "Applicable root patches for your system:",
-    "none_required": "No root patches are required for this system.",
+    "none_required": (
+        "No root volume patches are required on Apple T2 Macs running macOS Tahoe. "
+        "Your APFS Signed System Volume (SSV), SIP, FileVault, and Touch ID remain intact."
+    ),
     "already_installed": "All applicable root patches are already installed.",
     "cannot_patch": "Root patching is currently blocked:",
     "last_patched": "Root volume last patched:",

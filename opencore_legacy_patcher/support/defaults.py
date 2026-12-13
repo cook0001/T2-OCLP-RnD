@@ -69,6 +69,7 @@ class GenerateDefaults:
         self.constants.allow_oc_everywhere = False
         self.constants.sip_status = True
         self.constants.custom_sip_value = None
+        self.constants.t2_installer_workaround = False
 
 
         self.constants.fu_arguments = None
@@ -146,12 +147,17 @@ class GenerateDefaults:
             # Real T2 Macs under OpenCore must keep SecureBootModel=Disabled (ApECID=0)
             # with Startup Security Utility set to No Security so AppleImage4 selects
             # __chip_cryptex1_boot_x86_void without clobbering native HardwareModel.
-            # Keep native SMBIOS pass-through by default (including MacPro7,1 with socketed GPUs).
-            # T2TahoeFixup handles Tahoe kern.hv_vmm_present spoofing directly, so do
-            # not force RestrictEvents VMM alongside it.
+            # Keep native SMBIOS pass-through, SIP enabled, and SSV sealed by default
+            # (including MacPro7,1 with socketed GPUs). T2 Macs use native BridgeAudio
+            # rather than AppleALC and T2TahoeFixup rather than RestrictEvents VMM.
             self.constants.serial_settings = "None"
             self.constants.secure_status = False
             self.constants.force_vmm = False
+            self.constants.sip_status = True
+            self.constants.disable_cs_lv = False
+            self.constants.disable_amfi = False
+            self.constants.set_alc_usage = False
+            self.constants.fu_status = False
             return
 
         # Check if effective SMBIOS uses T2 SecureBootModel; if so and root patching is needed (broken .im4m seal), disable SBM and force VMM

@@ -191,6 +191,21 @@ def probe_t2_host_state(host_model: str) -> T2HostState:
     else:
         failed_uuid = None
 
+    bos_started = (
+        utilities.get_nvram("BOSUpdateStarted", APPLE_BOOT_GUID, decode=False) is not None
+        or utilities.get_nvram("BOSUpdateStarted", APPLE_IGNITION_GUID, decode=False) is not None
+    )
+    ignition_failure = any(
+        utilities.get_nvram(key, APPLE_IGNITION_GUID, decode=False) is not None
+        for key in (
+            "ignition-failure",
+            "ignition-failure-boot",
+            "ignition-failure-code",
+            "ignition-failure-reason",
+            "ignition-failure-stage",
+        )
+    )
+
     return T2HostState(
         host_model=host_model,
         coprocessor_version=_read_coprocessor_version(),
@@ -198,8 +213,8 @@ def probe_t2_host_state(host_model: str) -> T2HostState:
         hardware_model=hw_model,
         bridge_build=bridge_build,
         boot_rom_version=boot_rom,
-        bos_update_started=utilities.get_nvram("BOSUpdateStarted", APPLE_BOOT_GUID, decode=False) is not None,
-        ignition_failure_present=utilities.get_nvram("ignition-failure", APPLE_IGNITION_GUID, decode=False) is not None,
+        bos_update_started=bos_started,
+        ignition_failure_present=ignition_failure,
         failed_boot_policy=_nvram_int("AppleFailedBootPolicy", APPLE_STARTUP_MGR_GUID),
         failed_boot_volume_uuid=failed_uuid,
         activation_lock_present=utilities.get_nvram(
@@ -247,6 +262,12 @@ def evaluate_t2_preflight(
             f"Startup Security Utility is set to {policy_name} (AppleSecureBootPolicy=0x{state.secure_boot_policy:02x}). "
             "Boot into macOS Recovery (Cmd+R), open Utilities -> Startup Security Utility, and set "
             "Secure Boot to 'No Security' and Allowed Boot Media to 'Allow booting from external or removable media'."
+        )
+
+    if state.hardware_model and "x86legacy" in state.hardware_model.lower() and state.secure_boot_policy != 0:
+        blocks.append(
+            "HardwareModel reports x86legacyap without No Security (0x00), indicating OpenCore "
+            "SecureBootModel is overriding real T2 Secure Boot. Keep SecureBootModel set to Disabled."
         )
 
     if state.bos_update_started or state.ignition_failure_present:
@@ -353,4 +374,39 @@ def format_preflight_summary(result: T2PreflightResult) -> str:
         lines.append("Notes & warnings:")
         for item in result.warnings:
             lines.append(f"- {item}")
+    return "\n".join(lines)
+
+
+def format_preflight_report(state: T2HostState, result: T2PreflightResult) -> str:
+    """Render live host metrics together with pre-flight blockers and warnings."""
+    sb_map = {0: "No Security (0x00)", 1: "Medium Security (0x01)", 2: "Full Security (0x02)"}
+    if state.secure_boot_policy is None:
+        sb_label = "Unavailable"
+    else:
+        sb_label = sb_map.get(state.secure_boot_policy, f"0x{state.secure_boot_policy:02x}")
+
+    coproc_label = f"0x{state.coprocessor_version:x}" if state.coprocessor_version is not None else "Unavailable"
+    bridge_label = state.bridge_build or state.boot_rom_version or "Unavailable"
+    vtd_label = {True: "Attached", False: "Not attached"}.get(state.apple_vtd_attached, "Unavailable")
+    fv_label = {True: "On", False: "Off"}.get(state.filevault_enabled, "Unavailable")
+
+    lines = [
+        f"Host Model: {state.host_model}",
+        f"T2 Coprocessor: {coproc_label}",
+        f"Startup Security Policy: {sb_label}",
+        f"bridgeOS: {bridge_label}",
+        f"AppleVTD IOMMU: {vtd_label}",
+        f"FileVault: {fv_label}",
+    ]
+    if state.t2_wifi_firmware_staged is not None:
+        wifi_label = "Staged & verified" if state.t2_wifi_firmware_staged else "Not staged"
+        lines.append(f"BCM4355 Wi-Fi Firmware: {wifi_label}")
+
+    summary = format_preflight_summary(result)
+    if summary:
+        lines.append("")
+        lines.append(summary)
+    elif result.status == "pass":
+        lines.append("")
+        lines.append("All T2 pre-flight checks passed.")
     return "\n".join(lines)

@@ -687,3 +687,63 @@ class LogOutputPanel(wx.Panel):
             self._pulse.stop_pulse()
             self._pulse = None
         return super().Destroy()
+
+
+def show_t2_preflight_dialog(parent: wx.Window, global_constants: constants.Constants) -> None:
+    """Run read-only Apple T2 pre-flight diagnostics and show the result dialog."""
+    from ..support import t2_preflight
+
+    host_model = global_constants.computer.real_model
+    if not utilities.is_t2_mac(host_model, global_constants):
+        wx.MessageBox(
+            f"This host ({host_model}) does not have an Apple T2 chip. Run the pre-flight check directly on the target T2 Mac.",
+            "T2 Pre-Flight Check",
+            wx.OK | wx.ICON_INFORMATION,
+            parent=parent,
+        )
+        return
+
+    state = t2_preflight.probe_t2_host_state(host_model)
+    result = t2_preflight.evaluate_t2_preflight(state, host_model)
+    report = t2_preflight.format_preflight_report(state, result)
+    icon = wx.ICON_ERROR if result.blocked else (wx.ICON_WARNING if result.warnings else wx.ICON_INFORMATION)
+    title = (
+        "T2 Pre-Flight Check: Action Required"
+        if result.blocked
+        else ("T2 Pre-Flight Check: Warnings" if result.warnings else "T2 Pre-Flight Check: Passed")
+    )
+    wx.MessageBox(report, title, wx.OK | icon, parent=parent)
+
+
+def stage_t2_wifi_with_dialog(parent: wx.Window, global_constants: constants.Constants) -> None:
+    """Verify and stage local pre-Tahoe BCM4355 donor Wi-Fi firmware with folder fallback."""
+    from ..support import t2_wifi_firmware
+
+    host_model = global_constants.computer.real_model
+    ok, message = t2_wifi_firmware.stage_firmware(host_model, global_constants.computer)
+    if not ok and "No verified local" in message:
+        ask = wx.MessageBox(
+            f"{message}\n\nWould you like to choose a mounted pre-Tahoe macOS volume or donor firmware folder now?",
+            "Locate Donor BCM4355 Firmware",
+            wx.YES_NO | wx.ICON_QUESTION,
+            parent=parent,
+        )
+        if ask == wx.YES:
+            with wx.DirDialog(
+                parent,
+                "Select pre-Tahoe macOS volume or C-4355__s-C1 firmware folder",
+                style=wx.DD_DEFAULT_STYLE | wx.DD_DIR_MUST_EXIST,
+            ) as dir_dlg:
+                if dir_dlg.ShowModal() == wx.ID_OK:
+                    ok, message = t2_wifi_firmware.stage_firmware(
+                        host_model,
+                        global_constants.computer,
+                        explicit_source=Path(dir_dlg.GetPath()),
+                    )
+
+    wx.MessageBox(
+        message,
+        "T2 Wi-Fi Firmware Staged" if ok else "T2 Wi-Fi Firmware Staging",
+        wx.OK | (wx.ICON_INFORMATION if ok else wx.ICON_WARNING),
+        parent=parent,
+    )

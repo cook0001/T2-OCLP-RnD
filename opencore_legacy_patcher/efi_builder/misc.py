@@ -23,10 +23,33 @@ from ..datasets import (
 )
 
 
+_T2_DGPU_MODELS = frozenset((
+    "MacBookPro15,1", "MacBookPro15,3", "MacBookPro16,1", "MacBookPro16,4",
+    "iMacPro1,1", "iMac20,1", "iMac20,2", "MacPro7,1",
+))
+
+# Verified against macOS Tahoe 26.7.3 (25G342) kernel, boot.efi, KDK kexts, and
+# OSInstaller: these flags are either absent, already default, counterproductive,
+# or only relevant to non-T2 root-patched builds.
+_T2_DEAD_BOOT_ARGS = frozenset((
+    "rddelay=10",
+    "-disable_ext_panics",
+    "nvme_shutdown_timestamp=0",
+    "-oas_skip_attestation",
+    "acm_panic_on_sep_response_timeout=0",
+    "TSC_sync_margin=0",
+    "forceRenderStandby=0",
+    "ipc_control_port_options=0",
+    "-amfipassbeta",
+    "igfxfw=2",
+    "igfxgl=1",
+))
+
+
 class BuildMiscellaneous:
     """
     Build Library for Miscellaneous Hardware and Software Support
-xw
+
     Invoke from build.py
     """
 
@@ -418,15 +441,35 @@ xw
         logging.info(f"- Applying Apple T2 configuration for {self.model}")
         builder = support.BuildSupport(self.model, self.constants, self.config)
         apple_nvram_uuid = "7C436110-AB2A-4BBB-A880-FE41995C9F82"
+        apple_nvram = self.config["NVRAM"]["Add"][apple_nvram_uuid]
 
-        # Inject T2TahoeFixup.kext (MinKernel=25.0.0) on Tahoe-dropped T2 Macs.
-        if utilities.is_unsupported_t2_mac(self.model):
+        is_dropped_t2 = utilities.is_unsupported_t2_mac(self.model)
+
+        # Inject T2TahoeFixup.kext (MinKernel=25.0.0) and installer attestation NVRAM
+        # on Tahoe-dropped T2 Macs (keeps IAS_ENV_SKIP_ATTESTATION=1 without dead -oas_skip_attestation).
+        if is_dropped_t2:
             builder.enable_t2tahoefixup()
             self._append_boot_args(["-no_compat_check"])
+            apple_nvram["IAS_ENV_SKIP_ATTESTATION"] = "1"
+
+        # Optional T2 Installer Workaround for initial Tahoe installer passes:
+        # - Discrete-GPU models (including dGPU-only iMacPro1,1 / MacPro7,1) use -wegoff
+        #   so WhateverGreen does not interfere with gmux/dGPU display output.
+        # - iGPU-only models enable WhateverGreen.kext + -igfxvesa for software rendering.
+        # - Dropped T2 models also append -t2tahoeforce during the install pass.
+        workaround = bool(self.constants.t2_installer_workaround)
+        is_dgpu_t2 = self.model in _T2_DGPU_MODELS
+        if workaround:
+            workaround_args = ["-wegoff"] if is_dgpu_t2 else ["-igfxvesa"]
+            if is_dropped_t2:
+                workaround_args.append("-t2tahoeforce")
+            if not is_dgpu_t2:
+                builder.enable_kext("WhateverGreen.kext", self.constants.whatevergreen_version, self.constants.whatevergreen_path)
+            self._append_boot_args(workaround_args)
 
         # Preserve native Intel/AMD drivers and AppleGraphicsDevicePolicy on authentic-SMBIOS
         # T2 builds: omit WhateverGreen.kext, igfxonln=1, and agdpmod unless SMBIOS spoofing
-        # is explicitly enabled without AGDP-Override.kext.
+        # is explicitly enabled without AGDP-Override.kext (and not overridden by -wegoff).
         will_spoof_smbios = (
             self.constants.serial_settings != "None"
             and (self.constants.allow_oc_everywhere is False or self.constants.allow_native_spoofs is True)
@@ -435,7 +478,7 @@ xw
             k.get("BundlePath") == "AGDP-Override.kext" and k.get("Enabled") is True
             for k in self.config.get("Kernel", {}).get("Add", [])
         )
-        if will_spoof_smbios and not has_agdp_override:
+        if will_spoof_smbios and not has_agdp_override and not (workaround and is_dgpu_t2):
             builder.enable_kext("WhateverGreen.kext", self.constants.whatevergreen_version, self.constants.whatevergreen_path)
             if self.constants.custom_model:
                 has_navi_dgpu = (
@@ -449,6 +492,13 @@ xw
                 )
             agdpmod = "pikera" if has_navi_dgpu else "vit9696"
             self._append_boot_args([f"agdpmod={agdpmod}"])
+
+        # Scrub any dead, no-op, or counterproductive T2 boot-args and normalize spacing.
+        cleaned_args = [
+            arg for arg in apple_nvram.get("boot-args", "").split()
+            if arg not in _T2_DEAD_BOOT_ARGS
+        ]
+        apple_nvram["boot-args"] = " ".join(dict.fromkeys(cleaned_args))
 
         # Never write read-only 4D1EDE05-...:BridgeOSHardwareModel to NVRAM flash (rejected
         # with Security Violation on T2 UEFI; T2TahoeFixup serves target identity in memory).

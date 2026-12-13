@@ -37,17 +37,19 @@ class HelpPanel(wx.Panel):
         sizer.AddStretchSpacer(1)
 
         buttons = [
+            (gui_strings.HELP["t2_repo"], self.constants.repo_link),
+            (gui_strings.HELP["t2_kext_docs"], "https://github.com/cook0001/T2TahoeFixup"),
+            (gui_strings.HELP["report_issue"], f"{self.constants.repo_link}/issues"),
             (gui_strings.HELP["official_guide"], self.constants.guide_link),
             (gui_strings.HELP["discord"], self.constants.discord_link),
-            (gui_strings.HELP["phone_support"], "https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
         ]
         if getattr(self.constants, "ocpbp_bundled_build", False):
-            buttons.insert(1, (gui_strings.HELP["ocpbp_guide"], self.constants.ocpbp_docs_link))
+            buttons.insert(2, (gui_strings.HELP["ocpbp_guide"], self.constants.ocpbp_docs_link))
         for label, url in buttons:
-            btn = wx.Button(self, label=label, size=(240, 34))
+            btn = wx.Button(self, label=label, size=(270, 34))
             btn.SetFont(gui_support.font_factory(13, wx.FONTWEIGHT_NORMAL))
             btn.Bind(wx.EVT_BUTTON, lambda event, target=url: webbrowser.open(target))
-            sizer.Add(btn, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.BOTTOM, 12)
+            sizer.Add(btn, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.BOTTOM, 10)
 
         sizer.AddStretchSpacer(2)
         self.SetSizer(sizer)

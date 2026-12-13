@@ -143,13 +143,17 @@ class BuildPanel(wx.Panel):
         with gui_support.capture_logs(self.log_panel.text_box):
             try:
                 build_constants = self.constants
-                enforce_usb_efi = bool(getattr(self.constants, "ocpbp_usb_efi_enforce", False))
+                target_model = build_constants.custom_model or build_constants.computer.real_model
+                enforce_usb_efi = (
+                    bool(getattr(self.constants, "ocpbp_usb_efi_enforce", False))
+                    and not utilities.is_t2_mac(target_model, self.constants)
+                )
                 if enforce_usb_efi:
                     from ..ocpbp import esp_sync
                     build_constants = copy.copy(self.constants)
                     esp_sync.enforce_constants_root_patch_flags(build_constants)
 
-                build.BuildOpenCore(build_constants.custom_model or build_constants.computer.real_model, build_constants)
+                build.BuildOpenCore(target_model, build_constants)
 
                 if enforce_usb_efi:
                     from ..ocpbp import esp_sync

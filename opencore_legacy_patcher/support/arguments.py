@@ -26,6 +26,7 @@ from ..datasets import (
 from . import (
     utilities,
     defaults,
+    t2_preflight,
     t2_wifi_firmware,
     validation
 )
@@ -134,6 +135,10 @@ class arguments:
 
         if self.args.sync_esp:
             self._sync_esp_handler()
+            return
+
+        if getattr(self.args, "t2_preflight", False):
+            self._t2_preflight_handler()
             return
 
         if getattr(self.args, "stage_t2_wifi", False):
@@ -279,6 +284,23 @@ class arguments:
             mode="rebuild",
         )
         logging.info(f"Internal ESP sync completed: {result}")
+
+
+    def _t2_preflight_handler(self) -> None:
+        """
+        Run read-only Apple T2 pre-flight diagnostics against the live host.
+        """
+        host_model = self.constants.computer.real_model
+        if not utilities.is_t2_mac(host_model, self.constants):
+            logging.error(utilities.t2_only_unsupported_message(host_model))
+            sys.exit(1)
+        state = t2_preflight.probe_t2_host_state(host_model)
+        result = t2_preflight.evaluate_t2_preflight(state, host_model)
+        report = t2_preflight.format_preflight_report(state, result)
+        for line in report.splitlines():
+            logging.info(line)
+        if result.blocked:
+            sys.exit(1)
 
 
     def _stage_t2_wifi_handler(self) -> None:
@@ -520,9 +542,24 @@ class arguments:
             else:
                 logging.info(f"- Unknown SMBIOS arg passed: {self.args.smbios_spoof}")
 
+        if getattr(self.args, "t2_installer_workaround", False):
+            logging.info("- Set T2 Installer Workaround configuration")
+            self.constants.t2_installer_workaround = True
+
         if self.args.support_all:
             logging.info("- Building for natively supported model")
             self.constants.allow_oc_everywhere = True
             self.constants.serial_settings = "None"
 
-        build.BuildOpenCore(self.constants.custom_model or self.constants.computer.real_model, self.constants)
+        final_model = self.constants.custom_model or self.constants.computer.real_model
+        if not self.constants.validate and not self.constants.custom_model:
+            preflight = t2_preflight.run_t2_preflight(final_model, self.constants.computer.real_model)
+            if preflight.blocked:
+                summary = t2_preflight.format_preflight_summary(preflight)
+                logging.error(f"T2 pre-flight gate blocked build for {final_model}:\n{summary}")
+                sys.exit(1)
+            if preflight.warnings:
+                summary = t2_preflight.format_preflight_summary(preflight)
+                logging.warning(f"T2 pre-flight warnings for {final_model}:\n{summary}")
+
+        build.BuildOpenCore(final_model, self.constants)

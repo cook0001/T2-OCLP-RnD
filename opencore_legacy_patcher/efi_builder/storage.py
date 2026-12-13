@@ -106,7 +106,11 @@ class BuildStorage:
         PCIe/NVMe Handler
         """
 
-        if not self.constants.custom_model and (self.constants.allow_oc_everywhere is True or self.model in model_array.MacPro):
+        if (
+            not self.constants.custom_model
+            and not utilities.is_t2_mac(self.model, self.constants)
+            and (self.constants.allow_oc_everywhere is True or self.model in model_array.MacPro)
+        ):
             # Use Innie's same logic:
             # https://github.com/cdf/Innie/blob/v1.3.0/Innie/Innie.cpp#L90-L97
             for i, controller in enumerate(self.computer.storage):

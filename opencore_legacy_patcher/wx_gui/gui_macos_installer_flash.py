@@ -1186,6 +1186,9 @@ class macOSInstallerFlashPanel(wx.Panel):
                 logging.info("Installer unsupported, requires Big Sur or newer")
                 return
 
+            target_model = self.constants.custom_model or self.constants.computer.real_model
+            is_t2_target = utilities.is_t2_mac(target_model, self.constants)
+
             if self.build_ocpbp_usb:
                 ocpbp_mount = self._resolve_ocpbp_mount_point(ocpbp_part)
                 if not ocpbp_mount:
@@ -1211,7 +1214,6 @@ class macOSInstallerFlashPanel(wx.Panel):
                 )
                 self._log_asset(asset_state, f"Populating companion OCPBP Recovery volume at {ocpbp_mount}...")
                 logging.info(f"Populating companion OCPBP Recovery volume at {ocpbp_mount}")
-                target_model = self.constants.custom_model or self.constants.computer.real_model
                 macos_installer_handler.InstallerCreation().populate_ocpbp_volume(
                     self.constants,
                     ocpbp_dir,
@@ -1222,6 +1224,10 @@ class macOSInstallerFlashPanel(wx.Panel):
                 asset_state["copy_label"] = None
 
                 if cancel_event is not None and cancel_event.is_set():
+                    return
+                if is_t2_target:
+                    self._log_asset(asset_state, f"Target {target_model} is an Apple T2 Mac (SSV stays sealed); skipping KDK and Metallib downloads.")
+                    logging.info(f"Skipping KDK and MetallibSupportPkg downloads for Apple T2 target {target_model}")
                     return
                 if int(kernel_version) >= os_data.os_data.sequoia:
                     self._chainload_metallib(os_version["ProductBuildVersion"], os_version["ProductVersion"], ocpbp_dir, root_disk, asset_state)
@@ -1236,6 +1242,10 @@ class macOSInstallerFlashPanel(wx.Panel):
 
             self._auto_package_handler(packages_dir, root_disk, asset_state)
             if cancel_event is not None and cancel_event.is_set():
+                return
+            if is_t2_target:
+                self._log_asset(asset_state, f"Target {target_model} is an Apple T2 Mac (SSV stays sealed); skipping KDK and Metallib downloads.")
+                logging.info(f"Skipping KDK and MetallibSupportPkg downloads for Apple T2 target {target_model}")
                 return
             if int(kernel_version) >= os_data.os_data.sequoia:
                 self._chainload_metallib(os_version["ProductBuildVersion"], os_version["ProductVersion"], packages_dir, root_disk, asset_state)

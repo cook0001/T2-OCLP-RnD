@@ -16,7 +16,7 @@ from . import global_settings, network_handler
 from .. import constants
 
 
-REPO_LATEST_RELEASE_URL: str = "https://api.github.com/repos/cook0001/OpenCore-Legacy-Patcher/releases/latest"
+REPO_LATEST_RELEASE_URL: str = "https://api.github.com/repos/cook0001/T2-OCLP-RnD/releases/latest"
 
 
 class CheckBinaryUpdates:

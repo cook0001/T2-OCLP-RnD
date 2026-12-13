@@ -74,4 +74,4 @@ Full verbatim third-party license texts and copyright notices for all bundled co
 * `LegacyKeyboardInjector 1.0.0` - Jazzzny
 * [AAAMouSSE](https://forums.macrumors.com/threads/mp3-1-others-sse-4-2-emulation-to-enable-amd-metal-driver.2206682/), [telemetrap](https://forums.macrumors.com/threads/mp3-1-others-sse-4-2-emulation-to-enable-amd-metal-driver.2206682/post-28447707), and [SurPlus](https://github.com/reenigneorcim/SurPlus) - Syncretic
 * [VMM Patch Set](https://github.com/dortania/OpenCore-Legacy-Patcher/blob/4a8f61a01da72b38a4b2250386cc4b497a31a839/payloads/Config/config.plist#L1222-L1281) and `LegacyUSBVideoSupport` - parrotgeek1
-* Apple Binaries (`apfs_aligned.efi`, `IOS3XeFamily.kext`, legacy macOS kexts, and `PatcherSupportPkg` assets) - Apple Inc. and respective authors
+* Apple Binaries (`apfs_aligned.efi`, `IOS3XeFamily.kext`, and legacy macOS kexts in `payloads.dmg`; `Universal-Binaries.dmg` / `PatcherSupportPkg` is not bundled in the T2-only `.app` because Apple T2 Macs keep SSV sealed on macOS Tahoe) - Apple Inc. and respective authors

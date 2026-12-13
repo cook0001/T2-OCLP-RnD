@@ -137,7 +137,7 @@ class BuildWirelessNetworking:
         if spec is None:
             return
 
-        chip, _, verified = spec
+        chip, subdir, verified = spec
         if not verified:
             logging.info(
                 f"- Skipping SSV-safe T2 Wi-Fi kexts for {self.model} ({chip}): "
@@ -153,6 +153,15 @@ class BuildWirelessNetworking:
 
         logging.info(f"- Enabling SSV-safe T2 Wi-Fi kexts for {self.model} ({chip}, Tahoe MinKernel 25.0.0)")
         support.BuildSupport(self.model, self.constants, self.config).enable_t2_wifi_kexts()
+
+        if not self.constants.custom_model and not self.constants.validate:
+            if t2_wifi_firmware.is_firmware_staged(self.model):
+                logging.info(f"- Verified {chip} firmware is already staged in /usr/local/share/firmware/wifi/{subdir}")
+            else:
+                logging.info(
+                    f"- {chip} firmware not yet staged in /usr/local/share/firmware/wifi/{subdir}; "
+                    "stage local pre-Tahoe donor firmware from Settings or with '--stage_t2_wifi' without breaking SSV"
+                )
 
 
     def _wowl_handling(self) -> None:

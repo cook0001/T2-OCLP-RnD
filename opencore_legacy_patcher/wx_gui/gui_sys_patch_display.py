@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Optional
 
 from .. import constants
-from ..support import utilities
+from ..support import t2_wifi_firmware, utilities
 from ..sys_patch.patchsets import HardwarePatchsetDetection, HardwarePatchsetValidation
 from ..wx_gui import gui_support, gui_strings
 
@@ -118,7 +118,25 @@ class SysPatchDisplayPanel(wx.Panel):
         if not patches:
             lbl = wx.StaticText(scroll, label=gui_strings.SYS_PATCH["none_required"])
             lbl.SetFont(gui_support.font_factory(13, wx.FONTWEIGHT_NORMAL))
+            lbl.Wrap(540)
             body.Add(lbl, 0, wx.ALL, 8)
+
+            host_model = self.constants.computer.real_model
+            if utilities.is_t2_mac(host_model, self.constants):
+                t2_actions = wx.BoxSizer(wx.HORIZONTAL)
+                preflight_btn = wx.Button(scroll, label="Run T2 Pre-Flight Check", size=(200, 30))
+                preflight_btn.SetFont(gui_support.font_factory(12, wx.FONTWEIGHT_NORMAL))
+                preflight_btn.Bind(wx.EVT_BUTTON, self._on_run_t2_preflight)
+                t2_actions.Add(preflight_btn, 0, wx.RIGHT, 10)
+
+                wifi_spec = t2_wifi_firmware.get_model_wifi_spec(host_model)
+                if wifi_spec is not None and wifi_spec[2]:
+                    wifi_btn = wx.Button(scroll, label="Stage BCM4355 Wi-Fi Firmware", size=(220, 30))
+                    wifi_btn.SetFont(gui_support.font_factory(12, wx.FONTWEIGHT_NORMAL))
+                    wifi_btn.Bind(wx.EVT_BUTTON, self._on_stage_t2_wifi)
+                    t2_actions.Add(wifi_btn, 0)
+
+                body.Add(t2_actions, 0, wx.LEFT | wx.TOP, 8)
         else:
             if no_new_patches:
                 lbl = wx.StaticText(scroll, label=gui_strings.SYS_PATCH["already_installed"])
@@ -225,3 +243,9 @@ class SysPatchDisplayPanel(wx.Panel):
 
         logging.info("No new patches detected for system")
         return False
+
+    def _on_run_t2_preflight(self, event: wx.Event = None) -> None:
+        gui_support.show_t2_preflight_dialog(self.app, self.constants)
+
+    def _on_stage_t2_wifi(self, event: wx.Event = None) -> None:
+        gui_support.stage_t2_wifi_with_dialog(self.app, self.constants)

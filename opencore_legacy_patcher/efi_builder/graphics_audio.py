@@ -389,6 +389,9 @@ class BuildGraphicsAudio:
         """
         Audio Handler
         """
+        if utilities.is_t2_mac(self.model, self.constants):
+            # Apple T2 Macs use native BridgeAudio rather than legacy AppleALC HDA injection.
+            return
 
         if (self.model in model_array.LegacyAudio or (self.model in model_array.MacPro and self.model != "MacPro6,1")) and self.constants.set_alc_usage is True:
             support.BuildSupport(self.model, self.constants, self.config).enable_kext("AppleALC.kext", self.constants.applealc_version, self.constants.applealc_path)

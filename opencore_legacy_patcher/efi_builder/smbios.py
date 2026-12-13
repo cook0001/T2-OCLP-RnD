@@ -78,15 +78,21 @@ class BuildSMBIOS:
         plistlib.dump(config, Path(map_path).open("wb"), sort_keys=True)
 
     def _remap_override_plist(self, bundle_name: str, contents_folder: Path, personality: str, map_key: str) -> None:
-        if not support.BuildSupport(self.model, self.constants, self.config).get_kext_by_bundle_path(bundle_name)["Enabled"]:
+        kext = support.BuildSupport(self.model, self.constants, self.config).get_kext_by_bundle_path(bundle_name)
+        if not kext["Enabled"]:
             return
         if not self.spoofed_board:
             return
         plist_path = Path(contents_folder) / Path("Info.plist")
+        if not plist_path.exists():
+            kext["Enabled"] = False
+            return
         with plist_path.open("rb") as file:
             config = plistlib.load(file)
         entries = config.get("IOKitPersonalities", {}).get(personality, {}).get(map_key, {})
         if self.model not in entries:
+            logging.info(f"- Disabling {bundle_name} (no entry for {self.model})")
+            kext["Enabled"] = False
             return
         entries[self.spoofed_board] = entries.pop(self.model)
         if bundle_name == "AGPM-Override.kext" and self.model == "MacBookPro6,2":
@@ -143,6 +149,15 @@ class BuildSMBIOS:
             self.spoofed_model = self.model
             self._minimal_serial_patch()
         else:
+            # T2 Macs: when serial_settings is "None", preserve native SMBIOS tables
+            # unless custom serial numbers are provided below.
+            if self.model in model_array.T2Macs:
+                logging.info("- Disabling SMBIOS updates (None selected)")
+                self.config["PlatformInfo"]["Automatic"] = False
+                self.config["PlatformInfo"]["UpdateSMBIOS"] = False
+                self.config["PlatformInfo"]["UpdateDataHub"] = False
+                self.config["PlatformInfo"]["UpdateNVRAM"] = False
+
             # Update DataHub to resolve Lilu Race Condition
             # macOS Monterey will sometimes not present the boardIdentifier in the DeviceTree on UEFI 1.2 or older Mac,
             # Thus resulting in an infinite loop as Lilu tries to request the Board ID
@@ -193,6 +208,9 @@ class BuildSMBIOS:
         ]:
             self._remap_override_plist(bundle_name, contents_folder, personality, map_key)
 
+        if self.config["PlatformInfo"].get("UpdateSMBIOSMode") == "Custom":
+            self.config["Kernel"]["Quirks"]["CustomSMBIOSGuid"] = bool(self.config["PlatformInfo"].get("UpdateSMBIOS"))
+
         # Never replace Apple's native DataHub protocol on T2 Macs: overriding DataHub drops
         # apple-coprocessor-version (0x20000), disabling hardware SEP and breaking APFS unlock.
         if self.model in model_array.T2Macs:
@@ -237,7 +255,8 @@ class BuildSMBIOS:
         self.config["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"]["run-efi-updater"] = "No"
         self.config["PlatformInfo"]["SMBIOS"]["BIOSVersion"] = "9999.999.999.999.999"
 
-        # Update tables
+        # Minimal populates manual SMBIOS/DataHub/PlatformNVRAM tables, so Automatic must stay off
+        self.config["PlatformInfo"]["Automatic"] = False
         self.config["PlatformInfo"]["UpdateNVRAM"] = True
         self.config["PlatformInfo"]["UpdateSMBIOS"] = True
         self.config["PlatformInfo"]["UpdateDataHub"] = True

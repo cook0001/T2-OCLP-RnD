@@ -277,22 +277,50 @@ def resolve_target_root(target_root: Path) -> Path:
         raise ValueError(f"Refusing to stage firmware into system path: {resolved}")
 
     data_sibling = resolved.parent / f"{resolved.name} - Data"
-    if (resolved / "System/Library/CoreServices/SystemVersion.plist").is_file() and data_sibling.is_dir():
-        if not os.access(resolved, os.W_OK):
-            return data_sibling
+    is_system_vol = (resolved / "System/Library/CoreServices/SystemVersion.plist").is_file()
+    if is_system_vol and data_sibling.is_dir():
+        logging.info(f"- Target {resolved} is a sealed System volume; targeting Data volume {data_sibling}")
+        return data_sibling.resolve()
     return resolved
 
 
+def staged_firmware_dir(model: str, target_root: Path = Path("/")) -> Path | None:
+    """Return the expected /usr/local/share/firmware/wifi/<subdir> path for a verified model."""
+    spec = get_model_wifi_spec(model)
+    if spec is None or not spec[2]:
+        return None
+    _, subdir, _ = spec
+    resolved_target = resolve_target_root(target_root)
+    return resolved_target / LOCAL_WIFI_FIRMWARE_ROOT / subdir
+
+
+def is_firmware_staged(model: str, target_root: Path = Path("/")) -> bool:
+    """Return True if verified SSV-safe Wi-Fi firmware is already staged for model."""
+    spec = get_model_wifi_spec(model)
+    if spec is None or not spec[2]:
+        return False
+    dest = staged_firmware_dir(model, target_root=target_root)
+    if dest is None or not dest.is_dir():
+        return False
+    return verify_firmware_dir(spec[1], dest).ok
+
+
 def _validate_dest_parent(target_root: Path, dest_dir: Path) -> None:
-    """Ensure every existing path component between target_root and dest_dir is non-symlink and inside target_root."""
+    """Ensure every existing path component between target_root and dest_dir is non-symlink and inside allowed roots."""
     resolved_root = target_root.resolve()
+    allowed_roots = [resolved_root]
+    if resolved_root == Path("/"):
+        allowed_roots.append(Path("/System/Volumes/Data/usr/local"))
+
     current = resolved_root
     for part in dest_dir.relative_to(resolved_root).parts:
         current = current / part
         if current.is_symlink():
             raise ValueError(f"Refusing to follow symlink in destination path: {current}")
-        if current.exists() and not _is_within(current.resolve(), resolved_root):
-            raise ValueError(f"Destination escapes target root: {current}")
+        if current.exists():
+            resolved_current = current.resolve()
+            if not any(_is_within(resolved_current, root) for root in allowed_roots):
+                raise ValueError(f"Destination escapes target root: {current}")
 
 
 def _write_verified_staging_tree(subdir: str, donor_dir: Path, staging_dir: Path) -> int:

@@ -164,11 +164,16 @@ class GenerateDiskImages:
                 print(f"- Re-wrapped {resource} keyblob for macOS 12 and older compatibility")
 
 
-    def generate(self) -> None:
+    def generate(self, include_universal_binaries: bool = False) -> None:
         """
-        Generate disk images
+        Generate disk images.
+
+        T2-OCLP-RnD targets Apple T2 Macs where SSV remains sealed and no legacy
+        root-volume patches from Universal-Binaries.dmg are used; pass
+        include_universal_binaries=True only when explicitly preparing non-T2 assets.
         """
 
         self._delete_extra_binaries()
         self._generate_payloads_dmg()
-        self._download_resources()
+        if include_universal_binaries:
+            self._download_resources()

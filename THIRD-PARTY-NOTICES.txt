@@ -164,9 +164,11 @@ J. All Rights Reserved / Respective Authors and Apple Binaries
 - AAAMouSSE 0.95, telemetrap 1.0.0, SurPlus - Syncretic. All rights reserved.
 - VMM Patch Set - parrotgeek1. All rights reserved.
 - LegacyUSBVideoSupport 1.0.0 - parrotgeek1 / Apple Inc.
-- Apple Binaries (including apfs_aligned.efi, IOS3XeFamily.kext, legacy macOS
-  ethernet/FireWire/USB/Wi-Fi/T1/storage kexts, and PatcherSupportPkg assets) -
-  Copyright (c) Apple Inc. and respective patch authors. All rights reserved.
+- Apple Binaries (including apfs_aligned.efi, IOS3XeFamily.kext, and legacy
+  macOS kexts in payloads.dmg; Universal-Binaries.dmg / PatcherSupportPkg is
+  not bundled in the T2-only .app because Apple T2 Macs keep SSV sealed on
+  macOS Tahoe) - Copyright (c) Apple Inc. and respective patch authors. All
+  rights reserved.
 
 3. VERBATIM LICENSE TEXTS
 

@@ -19,7 +19,6 @@ block_cipher = None
 
 datas = [
    ('payloads.dmg', '.'),
-   ('Universal-Binaries.dmg', '.'),
    ('LICENSE.txt', '.'),
    ('THIRD-PARTY-NOTICES.txt', '.'),
    ('opencore_legacy_patcher/wx_gui/credits.html', 'opencore_legacy_patcher/wx_gui'),

@@ -8,6 +8,7 @@ import os
 import plistlib
 import re
 import shlex
+import shutil
 import subprocess
 import tempfile
 
@@ -194,6 +195,25 @@ class InstallerCreation():
         pkg_path = Path(download_path)
         if pkg_path.is_dir() or not pkg_path.name.endswith(".pkg"):
             pkg_path = pkg_path / "InstallAssistant.pkg"
+
+        if not pkg_path.is_file():
+            logging.error(f"InstallAssistant.pkg not found at {pkg_path}")
+            return False
+
+        try:
+            required_space = pkg_path.stat().st_size
+            free_space = shutil.disk_usage("/").free
+            if free_space < required_space:
+                logging.error(
+                    "Not enough free disk space to extract InstallAssistant.pkg: "
+                    f"{utilities.human_fmt(free_space)} available, "
+                    f"{utilities.human_fmt(required_space)} required. "
+                    "Please free up storage space and try again."
+                )
+                return False
+        except OSError as exc:
+            logging.error(f"Could not check free disk space: {exc}")
+            return False
 
         if on_progress is not None or on_phase is not None:
             def _handle_line(line: str) -> None:
@@ -487,27 +507,30 @@ fi
                 populated["autopkg_assets"] = str(autopkg_dst)
 
         ub_dst = dest / "Universal-Binaries.dmg"
-        ub_candidates = [
-            Path(global_constants.payload_local_binaries_root_path_dmg),
-            Path(global_constants.original_path) / "Universal-Binaries.dmg",
-        ]
-        ub_src = next((p for p in ub_candidates if p.is_file()), None)
-        if ub_src:
-            copy_res = subprocess.run(generate_copy_arguments(str(ub_src), str(ub_dst)), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            if copy_res.returncode != 0:
-                subprocess_wrapper.log(copy_res)
-                raise RuntimeError(f"Failed to copy Universal-Binaries.dmg to {ub_dst}")
-        elif download_if_missing:
-            ub_url = (
-                f"{global_constants.url_patcher_support_pkg}"
-                f"{global_constants.patcher_support_pkg_version}/Universal-Binaries.dmg"
-            )
-            dl = network_handler.DownloadObject(ub_url, ub_dst)
-            dl.download(spawn_thread=False)
+        if target_model and utilities.is_t2_mac(target_model):
+            logging.info(f"Target {target_model} is an Apple T2 Mac (SSV stays sealed); skipping Universal-Binaries.dmg on OCPBP volume")
+        else:
+            ub_candidates = [
+                Path(global_constants.payload_local_binaries_root_path_dmg),
+                Path(global_constants.original_path) / "Universal-Binaries.dmg",
+            ]
+            ub_src = next((p for p in ub_candidates if p.is_file()), None)
+            if ub_src:
+                copy_res = subprocess.run(generate_copy_arguments(str(ub_src), str(ub_dst)), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                if copy_res.returncode != 0:
+                    subprocess_wrapper.log(copy_res)
+                    raise RuntimeError(f"Failed to copy Universal-Binaries.dmg to {ub_dst}")
+            elif download_if_missing:
+                ub_url = (
+                    f"{global_constants.url_patcher_support_pkg}"
+                    f"{global_constants.patcher_support_pkg_version}/Universal-Binaries.dmg"
+                )
+                dl = network_handler.DownloadObject(ub_url, ub_dst)
+                dl.download(spawn_thread=False)
 
-        if ub_dst.is_file():
-            dmg_compat.ensure_legacy_dmg_keyblob(ub_dst)
-            populated["universal_binaries"] = str(ub_dst)
+            if ub_dst.is_file():
+                dmg_compat.ensure_legacy_dmg_keyblob(ub_dst)
+                populated["universal_binaries"] = str(ub_dst)
 
         manifest_path = dest / ".ocpbp-manifest.plist"
         manifest_data = {

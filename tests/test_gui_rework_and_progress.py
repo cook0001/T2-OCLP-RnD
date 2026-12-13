@@ -755,15 +755,29 @@ class GuiLifecycleAndReworkTests(unittest.TestCase):
                 on_line("installer:%55.5")
             return subprocess.CompletedProcess(cmd, 0, "ok", "")
 
-        with mock.patch("opencore_legacy_patcher.support.macos_installer_handler.subprocess_wrapper.run_as_root_streaming", side_effect=_fake_stream):
-            ok = macos_installer_handler.InstallerCreation().install_macOS_installer(
-                "/tmp/InstallAssistant.pkg",
-                on_progress=pcts.append,
-                on_phase=phases.append,
-            )
+        with tempfile.TemporaryDirectory() as pkg_tmp:
+            fake_pkg = Path(pkg_tmp) / "InstallAssistant.pkg"
+            fake_pkg.write_bytes(b"pkg-data")
+            with mock.patch("opencore_legacy_patcher.support.macos_installer_handler.subprocess_wrapper.run_as_root_streaming", side_effect=_fake_stream):
+                ok = macos_installer_handler.InstallerCreation().install_macOS_installer(
+                    fake_pkg,
+                    on_progress=pcts.append,
+                    on_phase=phases.append,
+                )
         self.assertTrue(ok)
         self.assertEqual(pcts, [55.5])
         self.assertEqual(phases, ["Writing files..."])
+
+        # Missing package or insufficient free disk space fails cleanly without invoking installer
+        with tempfile.TemporaryDirectory() as empty_tmp:
+            self.assertFalse(macos_installer_handler.InstallerCreation().install_macOS_installer(Path(empty_tmp) / "Missing.pkg"))
+            tight_pkg = Path(empty_tmp) / "InstallAssistant.pkg"
+            tight_pkg.write_bytes(b"0" * 1024)
+            with mock.patch(
+                "opencore_legacy_patcher.support.macos_installer_handler.shutil.disk_usage",
+                return_value=types.SimpleNamespace(total=2048, used=1536, free=512),
+            ):
+                self.assertFalse(macos_installer_handler.InstallerCreation().install_macOS_installer(tight_pkg))
 
         # Metallib install_metallib streaming path
         with tempfile.TemporaryDirectory() as tmp:
