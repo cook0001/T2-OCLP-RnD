@@ -1,4 +1,5 @@
 import ast
+import contextlib
 import os
 import plistlib
 import runpy
@@ -10,104 +11,10 @@ from pathlib import Path
 from unittest import mock
 
 
-def _install_linux_stubs_if_needed() -> None:
-    if sys.platform == "darwin":
-        return
-
-    if "objc" not in sys.modules:
-        objc = types.ModuleType("objc")
-        objc.loadBundleFunctions = lambda *args, **kwargs: None
-        objc.loadBundleVariables = lambda *args, **kwargs: None
-        sys.modules["objc"] = objc
-
-    if "CoreFoundation" not in sys.modules:
-        cf = types.ModuleType("CoreFoundation")
-        cf.kCFAllocatorDefault = None
-        cf.kCFPreferencesAnyHost = None
-        cf.kCFPreferencesAnyUser = None
-        cf.CFPreferencesCopyValue = lambda *args, **kwargs: None
-        cf.CFRelease = lambda *args, **kwargs: None
-        sys.modules["CoreFoundation"] = cf
-
-    if "Foundation" not in sys.modules:
-        foundation = types.ModuleType("Foundation")
-        foundation.NSBundle = type(
-            "NSBundle",
-            (),
-            {
-                "bundleWithPath_": classmethod(lambda cls, path: None),
-                "bundleWithIdentifier_": classmethod(lambda cls, ident: None),
-            },
-        )
-        foundation.NSUserDefaults = type(
-            "NSUserDefaults",
-            (),
-            {"standardUserDefaults": classmethod(lambda cls: types.SimpleNamespace(dictionaryRepresentation=lambda: {}))},
-        )
-        sys.modules["Foundation"] = foundation
-
-    if "PyObjCTools" not in sys.modules:
-        pyobjctools = types.ModuleType("PyObjCTools")
-        conversion = types.ModuleType("PyObjCTools.Conversion")
-        conversion.propertyListFromPythonCollection = lambda x: x
-        conversion.pythonCollectionFromPropertyList = lambda x: x
-        pyobjctools.Conversion = conversion
-        sys.modules["PyObjCTools"] = pyobjctools
-        sys.modules["PyObjCTools.Conversion"] = conversion
-
-    if "py_sip_xnu" not in sys.modules:
-        py_sip_xnu = types.ModuleType("py_sip_xnu")
-
-        class _SipXnu:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            def get_sip_status(self):
-                return types.SimpleNamespace(value=0x803, can_edit_root=True, can_load_arbitrary_kexts=True)
-
-        py_sip_xnu.SipXnu = _SipXnu
-        sys.modules["py_sip_xnu"] = py_sip_xnu
-
-    if "requests" not in sys.modules:
-        requests = types.ModuleType("requests")
-        exceptions = types.ModuleType("requests.exceptions")
-
-        class RequestException(Exception):
-            pass
-
-        exceptions.RequestException = RequestException
-        exceptions.Timeout = RequestException
-        exceptions.ConnectionError = RequestException
-        exceptions.HTTPError = RequestException
-        requests.exceptions = exceptions
-        requests.RequestException = RequestException
-        requests.Response = type("Response", (), {"status_code": 200, "content": b"", "text": "", "headers": {}, "json": lambda self: {}})
-        requests.Session = type(
-            "Session",
-            (),
-            {
-                "get": lambda self, *a, **kw: requests.Response(),
-                "head": lambda self, *a, **kw: requests.Response(),
-                "mount": lambda self, *a, **kw: None,
-            },
-        )
-        requests.get = lambda *args, **kwargs: requests.Response()
-        requests.head = lambda *args, **kwargs: requests.Response()
-        sys.modules["requests"] = requests
-        sys.modules["requests.exceptions"] = exceptions
-
-    for mod_name in ("macos_pkg_builder", "mac_signing_buddy", "applescript"):
-        if mod_name not in sys.modules:
-            sys.modules[mod_name] = types.ModuleType(mod_name)
-
-    if "macos_pkg_builder.utilities" not in sys.modules:
-        mpb = sys.modules["macos_pkg_builder"]
-        mpb_utils = types.ModuleType("macos_pkg_builder.utilities")
-        mpb_signing = types.ModuleType("macos_pkg_builder.utilities.signing")
-        mpb_utils.signing = mpb_signing
-        mpb.utilities = mpb_utils
-        sys.modules["macos_pkg_builder.utilities"] = mpb_utils
-        sys.modules["macos_pkg_builder.utilities.signing"] = mpb_signing
+try:
+    from tests._linux_stubs import install_linux_stubs_if_needed
+except ModuleNotFoundError:
+    from _linux_stubs import install_linux_stubs_if_needed
 
 
 class _AutoWxModule(types.ModuleType):
@@ -118,12 +25,16 @@ class _AutoWxModule(types.ModuleType):
         self.Dialog = type("Dialog", (), {})
         self.CheckBox = type("CheckBox", (), {})
         self.Event = object
-        self.YES = 1
-        self.NO = 2
+        self.YES = 2
+        self.NO = 8
         self.OK = 4
-        self.ID_YES = 1
-        self.YES_NO = 1
-        self.NO_DEFAULT = 2
+        self.CANCEL = 16
+        self.ID_YES = 5103
+        self.ID_NO = 5104
+        self.ID_OK = 5100
+        self.ID_CANCEL = 5101
+        self.YES_NO = 10
+        self.NO_DEFAULT = 128
         self.ICON_WARNING = 4
         self.ICON_QUESTION = 8
         self.ICON_INFORMATION = 16
@@ -135,12 +46,14 @@ class _AutoWxModule(types.ModuleType):
         self.RESIZE_BORDER = 0
         self.MAXIMIZE_BOX = 0
         self.MessageBox = lambda *a, **kw: self.NO
+        self.CallAfter = lambda fn, *a, **kw: fn(*a, **kw)
+        self.Yield = lambda *a, **kw: None
 
     def __getattr__(self, item: str):
         return type(item, (), {})
 
 
-_install_linux_stubs_if_needed()
+install_linux_stubs_if_needed(include_packaging_stubs=True)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -405,6 +318,78 @@ class Phase5PackagingAndCITests(unittest.TestCase):
                     installer_partition_size="19G",
                 )
 
+                # Verify single-partition mode overrides OCPBP, targets disk4s3 for script/assets/validation
+                panel.build_ocpbp_usb = True
+                panel.ocpbp_requested = True
+                panel.ocpbp_checkbox = None
+                part_target = {
+                    "identifier": "/dev/disk4s3",
+                    "partition": "disk4s3",
+                    "name": "SequoiaPart",
+                    "size": 25_000_000_000,
+                    "fs": "hfs",
+                }
+                with mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.wx.MessageBox", return_value=wx_stub.NO) as part_msgbox:
+                    panel.on_select_disk(disk, installer, target_partition=part_target)
+                self.assertFalse(panel.build_ocpbp_usb)
+                self.assertEqual(panel.selected_target_partition, "/dev/disk4s3")
+                part_msgbox.assert_called_once()
+                self.assertIn("disk4s3", part_msgbox.call_args.args[0])
+                self.assertIn("remain untouched", part_msgbox.call_args.args[0])
+
+                with (
+                    mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.gui_support.wait_for_thread", side_effect=lambda t: t.join()),
+                    mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.macos_installer_handler.InstallerCreation.generate_installer_creation_script", return_value=True) as gen_part_script,
+                ):
+                    ok_part = panel._prepare_resources(
+                        "/Applications/Install macOS Sequoia.app",
+                        "/dev/disk4",
+                        target_partition="/dev/disk4s3",
+                    )
+                self.assertTrue(ok_part)
+                gen_part_script.assert_called_once_with(
+                    gconst.payload_path,
+                    "/Applications/Install macOS Sequoia.app",
+                    "/dev/disk4",
+                    target_partition="/dev/disk4s3",
+                )
+
+                part_mount = Path(tmp) / "Part_s3"
+                (part_mount / "System/Library/CoreServices").mkdir(parents=True)
+                with (part_mount / "System/Library/CoreServices/SystemVersion.plist").open("wb") as handle:
+                    plistlib.dump({"ProductVersion": "15.2", "ProductBuildVersion": "24C101"}, handle)
+
+                autopkg_part_mock = mock.Mock()
+                metallib_part_mock = mock.Mock()
+                kdk_part_mock = mock.Mock()
+                panel._auto_package_handler = autopkg_part_mock
+                panel._chainload_metallib = metallib_part_mock
+                panel._kdk_chainload = kdk_part_mock
+                asset_state_part = {
+                    "stage": "",
+                    "detail": "",
+                    "download": None,
+                    "copy_label": None,
+                    "copy_base_mb": 0.0,
+                    "failed": [],
+                }
+                with mock.patch(
+                    "opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.utilities.grab_mount_point_from_disk",
+                    side_effect=lambda dev: str(part_mount) if dev == "/dev/disk4s3" else "",
+                ):
+                    panel._install_installer_pkg("/dev/disk4", "disk4", asset_state_part, installer_partition="/dev/disk4s3")
+                self.assertEqual(autopkg_part_mock.call_args.args[0], part_mount / "Library/Packages")
+                self.assertEqual(metallib_part_mock.call_args.args[2], part_mount / "Library/Packages")
+                self.assertEqual(kdk_part_mock.call_args.args[2], part_mount / "Library/Packages")
+
+                # Verify _validate_installer_pkg reports clean error when mount point cannot be resolved
+                with (
+                    mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.gui_support.wait_for_thread", side_effect=lambda t: t.join()),
+                    mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.utilities.grab_mount_point_from_disk", return_value=""),
+                ):
+                    err = panel._validate_installer_pkg("/dev/disk4", installer_partition="/dev/disk4s3")
+                self.assertIn("/dev/disk4s3", err)
+
     def test_gui_build_panel_enforces_usb_efi_flags_without_mutating_session_constants(self):
         wx_stub = _AutoWxModule("wx")
         wx_adv = _AutoWxModule("wx.adv")
@@ -515,6 +500,644 @@ class Phase5PackagingAndCITests(unittest.TestCase):
             self.assertEqual(run_mock.call_count, 3)
             self.assertIn("detach", [str(x) for x in run_mock.call_args_list[0].args[0]])
             self.assertIn("/bin/rm", [str(x) for x in run_mock.call_args_list[2].args[0]])
+
+    def test_sign_notarize_retries_transient_upload_timeout_and_rejects_invalid_immediately(self):
+        from ci_tooling.build_modules.sign_notarize import SignAndNotarize
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = Path(tmp) / "AutoPkg-Assets.pkg"
+            pkg.write_bytes(b"pkg")
+
+            sn = SignAndNotarize(
+                path=pkg,
+                signing_identity="Developer ID Installer: Example",
+                notarization_keychain_profile="AppSign",
+            )
+
+            # Transient S3 connect timeout retries and succeeds on second attempt, then staples.
+            transient_results = [
+                types.SimpleNamespace(returncode=1, stdout="", stderr="Error: abortedUpload(..., error: HTTPClientError.connectTimeout)"),
+                types.SimpleNamespace(returncode=0, stdout="  id: abc-123\n  status: Accepted\n", stderr=""),
+                types.SimpleNamespace(returncode=0, stdout="The staple and validate action worked!\n", stderr=""),
+            ]
+            with (
+                mock.patch("ci_tooling.build_modules.sign_notarize.subprocess.run", side_effect=transient_results) as run_mock,
+                mock.patch("ci_tooling.build_modules.sign_notarize.time.sleep") as sleep_mock,
+            ):
+                sn._notarize_and_staple(["--keychain-profile", "AppSign"])
+
+            self.assertEqual(run_mock.call_count, 3)
+            sleep_mock.assert_called_once_with(15)
+
+            # Real notarization rejection (has submission id) must NOT retry and fetches notarytool log.
+            invalid_results = [
+                types.SimpleNamespace(returncode=0, stdout="  id: sub-999\n  status: Invalid\n", stderr=""),
+                types.SimpleNamespace(returncode=0, stdout='{"status": "Invalid", "issues": []}', stderr=""),
+            ]
+            with (
+                mock.patch("ci_tooling.build_modules.sign_notarize.subprocess.run", side_effect=invalid_results) as run_mock,
+                mock.patch("ci_tooling.build_modules.sign_notarize.time.sleep") as sleep_mock,
+            ):
+                with self.assertRaises(RuntimeError) as ctx:
+                    sn._notarize_and_staple(["--keychain-profile", "AppSign"])
+
+            self.assertIn('"status": "Invalid"', str(ctx.exception))
+            self.assertEqual(run_mock.call_count, 2)
+            self.assertEqual(sleep_mock.call_count, 0)
+
+    def test_gui_install_oc_windows_esp_warning_cancel_and_confirm(self):
+        wx_stub = _AutoWxModule("wx")
+        wx_adv = _AutoWxModule("wx.adv")
+        wx_html2 = _AutoWxModule("wx.html2")
+        wx_stub.adv = wx_adv
+        wx_stub.html2 = wx_html2
+        wx_stub.YES_NO = 0x10
+        wx_stub.NO_DEFAULT = 0x20
+        wx_stub.ICON_WARNING = 0x40
+        wx_stub.ID_YES = 5103
+        wx_stub.ID_NO = 5104
+        wx_stub.OK = 0x04
+
+        dialogs = []
+
+        class _FakeMessageDialog:
+            next_result = wx_stub.ID_NO
+
+            def __init__(self, parent, message, caption, style):
+                self.message = message
+                self.caption = caption
+                self.style = style
+                self.labels = None
+                self.destroyed = False
+                dialogs.append(self)
+
+            def SetYesNoLabels(self, yes_label, no_label):
+                self.labels = (yes_label, no_label)
+
+            def ShowModal(self):
+                return self.next_result
+
+            def Destroy(self):
+                self.destroyed = True
+
+        wx_stub.MessageDialog = _FakeMessageDialog
+
+        fake_modules = {
+            "wx": wx_stub,
+            "wx.adv": wx_adv,
+            "wx.html2": wx_html2,
+            "applescript": types.ModuleType("applescript"),
+            "markdown2": types.ModuleType("markdown2"),
+        }
+
+        with mock.patch.dict(sys.modules, fake_modules):
+            for mod_name in (
+                "opencore_legacy_patcher.wx_gui",
+                "opencore_legacy_patcher.wx_gui.gui_install_oc",
+                "opencore_legacy_patcher.wx_gui.gui_support",
+            ):
+                sys.modules.pop(mod_name, None)
+
+            from opencore_legacy_patcher import constants
+            from opencore_legacy_patcher.wx_gui import gui_install_oc, gui_support
+
+            with tempfile.TemporaryDirectory() as tmp:
+                efi_mount = Path(tmp) / "EFI_WIN"
+                (efi_mount / "EFI/Microsoft/Boot").mkdir(parents=True)
+                (efi_mount / "EFI/Microsoft/Boot/bootmgfw.efi").write_bytes(b"MZ")
+
+                gconst = constants.Constants()
+                gconst.boot_efi = True
+                gconst.custom_model = None
+                gconst.update_stage = gui_support.AutoUpdateStages.INACTIVE
+
+                panel = gui_install_oc.InstallOCPanel.__new__(gui_install_oc.InstallOCPanel)
+                panel.constants = gconst
+                panel.app = mock.Mock()
+                panel.active_step = None
+                panel.result = False
+                panel._set_step = mock.Mock()
+
+                mount_info = {
+                    "partition": "disk0s1",
+                    "mount_path": efi_mount,
+                    "sd_type": "APPLE SSD",
+                    "ssd_type": True,
+                    "disk_type": "SATA",
+                }
+
+                # Cancel path: prompts, unmounts, does not install, does not prompt reboot
+                installer_cancel = mock.Mock()
+                installer_cancel.mount_efi.return_value = mount_info
+                installer_cancel.has_windows_bootloader.return_value = True
+                _FakeMessageDialog.next_result = wx_stub.ID_NO
+                dialogs.clear()
+
+                with (
+                    mock.patch("opencore_legacy_patcher.wx_gui.gui_install_oc.gui_support.LogOutputPanel", return_value=mock.Mock(text_box=mock.Mock())),
+                    mock.patch("opencore_legacy_patcher.wx_gui.gui_install_oc.install.disk_installation", return_value=installer_cancel),
+                    mock.patch("opencore_legacy_patcher.wx_gui.gui_install_oc.gui_support.wait_for_thread", side_effect=lambda t: t.join()),
+                    mock.patch("opencore_legacy_patcher.wx_gui.gui_install_oc.gui_support.capture_logs", side_effect=lambda tb: contextlib.nullcontext()),
+                    mock.patch("opencore_legacy_patcher.wx_gui.gui_install_oc.gui_support.RestartHost") as restart_mock,
+                ):
+                    panel._run_install("disk0s1")
+
+                self.assertFalse(panel.result)
+                self.assertEqual(len(dialogs), 1)
+                self.assertIn("disk0s1", dialogs[0].message)
+                self.assertIn("EFI/BOOT/BOOTx64.efi", dialogs[0].message)
+                self.assertEqual(dialogs[0].labels, ("Install Anyway", "Cancel"))
+                self.assertTrue(dialogs[0].destroyed)
+                installer_cancel.log_windows_bootloader_warning.assert_called_once_with("disk0s1")
+                installer_cancel.unmount_efi.assert_called_once_with(efi_mount)
+                installer_cancel.install_to_mounted_efi.assert_not_called()
+                restart_mock.assert_not_called()
+
+                # Confirm path: prompts, proceeds to install_to_mounted_efi, does not double-unmount
+                installer_ok = mock.Mock()
+                installer_ok.mount_efi.return_value = mount_info
+                installer_ok.has_windows_bootloader.return_value = True
+                installer_ok.install_to_mounted_efi.return_value = True
+                _FakeMessageDialog.next_result = wx_stub.ID_YES
+                dialogs.clear()
+
+                with (
+                    mock.patch("opencore_legacy_patcher.wx_gui.gui_install_oc.gui_support.LogOutputPanel", return_value=mock.Mock(text_box=mock.Mock())),
+                    mock.patch("opencore_legacy_patcher.wx_gui.gui_install_oc.install.disk_installation", return_value=installer_ok),
+                    mock.patch("opencore_legacy_patcher.wx_gui.gui_install_oc.gui_support.wait_for_thread", side_effect=lambda t: t.join()),
+                    mock.patch("opencore_legacy_patcher.wx_gui.gui_install_oc.gui_support.capture_logs", side_effect=lambda tb: contextlib.nullcontext()),
+                    mock.patch("opencore_legacy_patcher.wx_gui.gui_install_oc.gui_support.RestartHost") as restart_mock,
+                ):
+                    panel._run_install("disk0s1")
+
+                self.assertTrue(panel.result)
+                self.assertEqual(len(dialogs), 1)
+                installer_ok.install_to_mounted_efi.assert_called_once_with(mount_info)
+                installer_ok.unmount_efi.assert_not_called()
+                restart_mock.assert_called_once()
+
+    def test_gui_tahoe_fusion_drive_warnings_in_download_and_flash(self):
+        wx_stub = _AutoWxModule("wx")
+        wx_adv = _AutoWxModule("wx.adv")
+        wx_html2 = _AutoWxModule("wx.html2")
+        wx_stub.adv = wx_adv
+        wx_stub.html2 = wx_html2
+        wx_stub.YES_NO = 0x10
+        wx_stub.CANCEL = 0x20
+        wx_stub.ICON_WARNING = 0x40
+        wx_stub.ID_YES = 5103
+        wx_stub.ID_NO = 5104
+        wx_stub.ID_CANCEL = 5101
+        wx_stub.OK = 0x04
+
+        dialogs = []
+
+        class _FakeMessageDialog:
+            next_result = wx_stub.ID_CANCEL
+
+            def __init__(self, parent, message, caption, style):
+                self.message = message
+                self.caption = caption
+                self.style = style
+                self.labels = None
+                self.destroyed = False
+                dialogs.append(self)
+
+            def SetYesNoCancelLabels(self, yes_label, no_label, cancel_label):
+                self.labels = (yes_label, no_label, cancel_label)
+
+            def ShowModal(self):
+                return self.next_result
+
+            def Destroy(self):
+                self.destroyed = True
+
+        wx_stub.MessageDialog = _FakeMessageDialog
+
+        fake_modules = {
+            "wx": wx_stub,
+            "wx.adv": wx_adv,
+            "wx.html2": wx_html2,
+            "applescript": types.ModuleType("applescript"),
+            "markdown2": types.ModuleType("markdown2"),
+        }
+
+        with mock.patch.dict(sys.modules, fake_modules):
+            for mod_name in (
+                "opencore_legacy_patcher.wx_gui",
+                "opencore_legacy_patcher.wx_gui.gui_macos_installer_download",
+                "opencore_legacy_patcher.wx_gui.gui_macos_installer_flash",
+                "opencore_legacy_patcher.wx_gui.gui_support",
+            ):
+                sys.modules.pop(mod_name, None)
+
+            from opencore_legacy_patcher import constants
+            from opencore_legacy_patcher.wx_gui import gui_macos_installer_download, gui_macos_installer_flash
+
+            gconst = constants.Constants()
+            gconst.computer = types.SimpleNamespace(real_model="iMac19,1")
+            gconst.custom_model = None
+
+            # 1) Catalog download panel: Tahoe + Fusion -> warns, Cancel aborts, View Issue opens #1167
+            dl_panel = gui_macos_installer_download.macOSInstallerCatalogPanel.__new__(
+                gui_macos_installer_download.macOSInstallerCatalogPanel
+            )
+            dl_panel.constants = gconst
+            dl_panel.app = mock.Mock()
+            dl_panel.list = mock.Mock()
+            dl_panel.list.GetFirstSelected.return_value = 0
+
+            tahoe_entry = {
+                "Version": "26.7.3",
+                "Build": "25G342",
+                "InstallAssistant": {"XNUMajor": 25, "Size": 16_000_000_000, "URL": "https://example.invalid/InstallAssistant.pkg"},
+            }
+            sequoia_entry = {
+                "Version": "15.5",
+                "Build": "24F74",
+                "InstallAssistant": {"XNUMajor": 24, "Size": 15_000_000_000, "URL": "https://example.invalid/InstallAssistant.pkg"},
+            }
+
+            _FakeMessageDialog.next_result = wx_stub.ID_CANCEL
+            dialogs.clear()
+            with (
+                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_download.utilities.detect_fusion_drive", return_value=True),
+                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_download.utilities.get_free_space") as space_mock,
+            ):
+                dl_panel._on_download_installer([tahoe_entry])
+            self.assertEqual(len(dialogs), 1)
+            self.assertIn("Fusion Drive", dialogs[0].message)
+            self.assertTrue(dialogs[0].destroyed)
+            space_mock.assert_not_called()
+
+            # View GitHub Issue opens #1167 and aborts download
+            _FakeMessageDialog.next_result = wx_stub.ID_YES
+            dialogs.clear()
+            with (
+                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_download.utilities.detect_fusion_drive", return_value=True),
+                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_download.webbrowser.open") as web_mock,
+                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_download.utilities.get_free_space") as space_mock,
+            ):
+                dl_panel._on_download_installer([tahoe_entry])
+            web_mock.assert_called_once_with("https://github.com/dortania/OpenCore-Legacy-Patcher/issues/1167")
+            space_mock.assert_not_called()
+
+            # Sequoia on Fusion Drive does NOT trigger Tahoe Fusion warning
+            dialogs.clear()
+            with (
+                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_download.utilities.detect_fusion_drive", return_value=True),
+                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_download.utilities.get_free_space", return_value=0),
+            ):
+                dl_panel._on_download_installer([sequoia_entry])
+            # Only the Insufficient Space dialog is shown, not the Fusion warning
+            self.assertEqual(len(dialogs), 1)
+            self.assertEqual(dialogs[0].caption, "Insufficient Space")
+
+            # Custom model (external target) skips host Fusion warning
+            gconst.custom_model = "MacPro6,1"
+            dialogs.clear()
+            with (
+                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_download.utilities.detect_fusion_drive", return_value=True),
+                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_download.utilities.get_free_space", return_value=0),
+            ):
+                dl_panel._on_download_installer([tahoe_entry])
+            self.assertEqual(len(dialogs), 1)
+            self.assertEqual(dialogs[0].caption, "Insufficient Space")
+
+            # 2) Flash panel: local Tahoe installer + Fusion -> warns, Cancel aborts, Continue proceeds, rescan skips warning
+            gconst.custom_model = None
+            flash_panel = gui_macos_installer_flash.macOSInstallerFlashPanel.__new__(
+                gui_macos_installer_flash.macOSInstallerFlashPanel
+            )
+            flash_panel.constants = gconst
+            flash_panel.app = mock.Mock()
+            flash_panel._set_step = mock.Mock()
+            flash_panel._show_disk_list = mock.Mock()
+            flash_panel._show_installer_list = mock.Mock()
+
+            local_tahoe = {
+                "Short Name": "Tahoe",
+                "Version": "26.7.3",
+                "Build": "25G342",
+                "Path": "/Applications/Install macOS Tahoe.app",
+                "OS": 25,
+            }
+
+            _FakeMessageDialog.next_result = wx_stub.ID_CANCEL
+            dialogs.clear()
+            with mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.utilities.detect_fusion_drive", return_value=True):
+                flash_panel.on_select(local_tahoe)
+            self.assertEqual(len(dialogs), 1)
+            self.assertIn("Fusion Drive", dialogs[0].message)
+            flash_panel._set_step.assert_not_called()
+
+            _FakeMessageDialog.next_result = wx_stub.ID_NO
+            dialogs.clear()
+            with (
+                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.utilities.detect_fusion_drive", return_value=True),
+                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.gui_support.IndeterminateProgressPanel", return_value=mock.Mock()),
+                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.gui_support.wait_for_thread", side_effect=lambda t: t.join()),
+                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.macos_installer_handler.InstallerCreation.list_disk_to_format", return_value={}),
+            ):
+                flash_panel.on_select(local_tahoe)
+                # Rescan skips warning
+                flash_panel.on_select(local_tahoe, skip_fusion_warning=True)
+            self.assertEqual(len(dialogs), 1)
+            self.assertEqual(flash_panel._show_disk_list.call_count, 2)
+
+    def test_release_workflows_deduplicate_prereleases_and_serialize_runs(self):
+        for workflow_name, group_prefix in (
+            ("build-app-wxpython.yml", "build-app-wxpython"),
+            ("validate-external.yml", "validate-external"),
+        ):
+            text = (REPO_ROOT / ".github/workflows" / workflow_name).read_text(encoding="utf-8")
+            self.assertIn("types: [published]", text)
+            self.assertNotIn("prereleased", text)
+            self.assertIn(f"group: {group_prefix}-${{{{ github.ref }}}}", text)
+            self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", text)
+
+        release_yml = (REPO_ROOT / ".github/workflows/build-app-wxpython.yml").read_text(encoding="utf-8")
+        self.assertIn(
+            "if: github.event_name == 'release' && github.event.action == 'published'",
+            release_yml,
+        )
+
+    def test_dmg_compat_rewraps_aes_keyblob_to_3des_and_is_idempotent(self):
+        import hashlib
+        import struct
+        from ci_tooling.build_modules import disk_images
+        from opencore_legacy_patcher.support import dmg_compat
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            # Non-encrcdsa file is ignored without error
+            plain = root / "plain.dmg"
+            plain.write_bytes(b"not-encrypted")
+            self.assertFalse(dmg_compat.ensure_legacy_dmg_keyblob(plain))
+
+            # Build a realistic 2-keyslot encrcdsa v2 header (password slot + secondary slot)
+            salt = bytes(range(20))
+            iv_8 = b"\x11\x22\x33\x44\x55\x66\x77\x88"
+            iv_32 = iv_8 + b"\x00" * 24
+            kdf_iter = 1000
+            key_blob_plain = bytes(range(41))
+            derived = hashlib.pbkdf2_hmac("sha1", b"password", salt, kdf_iter, dklen=24)
+
+            if sys.platform == "darwin":
+                aes_wrapped = dmg_compat._cccrypt(
+                    dmg_compat._CC_ENCRYPT, dmg_compat._CC_ALG_AES, derived, iv_32[:16], key_blob_plain
+                )
+                crypto_cm = contextlib.nullcontext()
+            else:
+                aes_wrapped = b"A" * 48
+                fake_des_wrapped = b"D" * 48
+
+                def _fake_cccrypt(op, alg, key, iv, data):
+                    self.assertEqual(key, derived)
+                    if op == dmg_compat._CC_DECRYPT:
+                        self.assertEqual(alg, dmg_compat._CC_ALG_AES)
+                        self.assertEqual(iv, iv_32[:16])
+                        self.assertEqual(data, aes_wrapped)
+                        return key_blob_plain
+                    self.assertEqual(op, dmg_compat._CC_ENCRYPT)
+                    self.assertEqual(alg, dmg_compat._CC_ALG_3DES)
+                    self.assertEqual(iv, iv_8)
+                    self.assertEqual(data, key_blob_plain)
+                    return fake_des_wrapped
+
+                crypto_cm = mock.patch.object(dmg_compat, "_cccrypt", side_effect=_fake_cccrypt)
+
+            buf = bytearray(0x400)
+            buf[0:8] = b"encrcdsa"
+            struct.pack_into(">I", buf, 8, 2)
+            struct.pack_into(">I", buf, 72, 2)
+            struct.pack_into(">IQQ", buf, 76, 1, 0x74, 0x268)
+            struct.pack_into(">IQQ", buf, 96, 3, 0x2DC, 0x80)
+            buf[0x2DC:0x35C] = b"\xAB" * 0x80
+
+            pw_off = 0x74
+            struct.pack_into(">4I", buf, pw_off, 103, 0, kdf_iter, len(salt))
+            buf[pw_off + 0x10:pw_off + 0x10 + len(salt)] = salt
+            struct.pack_into(">I", buf, pw_off + 0x30, 8)
+            buf[pw_off + 0x34:pw_off + 0x54] = iv_32
+            struct.pack_into(">5I", buf, pw_off + 0x54, 192, 0x80000001, 7, 6, len(aes_wrapped))
+            buf[pw_off + 0x68:pw_off + 0x68 + len(aes_wrapped)] = aes_wrapped
+
+            fake_dmg = root / "test.dmg"
+            fake_dmg.write_bytes(buf)
+
+            with crypto_cm:
+                self.assertTrue(dmg_compat.ensure_legacy_dmg_keyblob(fake_dmg))
+                after = fake_dmg.read_bytes()
+                # Secondary keyslot untouched
+                self.assertEqual(after[0x2DC:0x35C], b"\xAB" * 0x80)
+                key_bits, blob_algo, blob_pad, blob_mode, blob_sz = struct.unpack_from(">5I", after, pw_off + 0x54)
+                self.assertEqual((key_bits, blob_algo, blob_pad, blob_mode), (192, 0x00000011, 7, 6))
+                des_wrapped = after[pw_off + 0x68:pw_off + 0x68 + blob_sz]
+                if sys.platform == "darwin":
+                    recovered = dmg_compat._cccrypt(
+                        dmg_compat._CC_DECRYPT, dmg_compat._CC_ALG_3DES, derived, iv_8, des_wrapped
+                    )
+                    self.assertEqual(recovered, key_blob_plain)
+                else:
+                    self.assertEqual(des_wrapped, fake_des_wrapped)
+
+                # Second pass is idempotent
+                self.assertFalse(dmg_compat.ensure_legacy_dmg_keyblob(fake_dmg))
+                self.assertEqual(fake_dmg.read_bytes(), after)
+
+                # Cached DMGs in disk_images.py also get checked for legacy keyblob compatibility
+                prev_cwd = Path.cwd()
+                try:
+                    os.chdir(root)
+                    (root / "payloads").mkdir()
+                    cached_payloads = root / "payloads.dmg"
+                    cached_payloads.write_bytes(buf)
+                    cached_ub = root / "Universal-Binaries.dmg"
+                    cached_ub.write_bytes(buf)
+                    os.utime(root / "payloads", (1000, 1000))
+                    os.utime(cached_payloads, (2000, 2000))
+
+                    gen = disk_images.GenerateDiskImages(reset_dmg_cache=False)
+                    gen._generate_payloads_dmg()
+                    gen._download_resources()
+
+                    for dmg_file in (cached_payloads, cached_ub):
+                        algo = struct.unpack_from(">I", dmg_file.read_bytes(), pw_off + 0x58)[0]
+                        self.assertEqual(algo, 0x00000011)
+                finally:
+                    os.chdir(prev_cwd)
+
+    def test_reroute_payloads_routes_downloads_outside_payloads_dmg_and_cleans_installer_pkg(self):
+        from opencore_legacy_patcher import constants
+        from opencore_legacy_patcher.support import reroute_payloads
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_dmg = root / "payloads.dmg"
+            fake_dmg.write_bytes(b"dmg")
+
+            c = constants.Constants()
+            c.launcher_script = None
+            c.launcher_binary = str(root / "OpenCore-Patcher")
+            c.original_path = root
+
+            with (
+                mock.patch.object(reroute_payloads.RoutePayloadDiskImage, "_unmount_active_dmgs"),
+                mock.patch("opencore_legacy_patcher.support.reroute_payloads.subprocess.run", return_value=types.SimpleNamespace(returncode=0, stdout=b"")),
+                mock.patch("opencore_legacy_patcher.support.reroute_payloads.atexit.register"),
+            ):
+                router = reroute_payloads.RoutePayloadDiskImage(c)
+                try:
+                    self.assertTrue(c.download_path.is_dir())
+                    self.assertEqual(c.download_path, c.current_path / "downloads")
+                    self.assertNotEqual(c.download_path, c.payload_path)
+                    self.assertEqual(c.installer_pkg_path.parent, c.download_path)
+                    self.assertEqual(c.installer_pkg_zip_path.parent, c.download_path)
+                    self.assertEqual(c.kdk_download_path.parent, c.download_path)
+                    self.assertEqual(c.metallib_download_path.parent, c.download_path)
+                finally:
+                    router.temp_dir.cleanup()
+
+        # Verify installer extraction reads from download_path and unlinks InstallAssistant.pkg on success
+        wx_stub = _AutoWxModule("wx")
+        wx_stub.OK = 0x04
+        wx_stub.YES = 0x02
+        wx_stub.YES_NO = 0x0A
+        wx_stub.ICON_ERROR = 0x200
+        wx_stub.ICON_QUESTION = 0x400
+        wx_stub.MessageBox = mock.Mock(return_value=0)
+        wx_adv = _AutoWxModule("wx.adv")
+        wx_html2 = _AutoWxModule("wx.html2")
+
+        with mock.patch.dict(sys.modules, {"wx": wx_stub, "wx.adv": wx_adv, "wx.html2": wx_html2}):
+            sys.modules.pop("opencore_legacy_patcher.wx_gui.gui_macos_installer_download", None)
+            sys.modules.pop("opencore_legacy_patcher.wx_gui.gui_support", None)
+            from opencore_legacy_patcher.wx_gui import gui_macos_installer_download
+
+            with tempfile.TemporaryDirectory() as tmp:
+                dl_dir = Path(tmp) / "downloads"
+                dl_dir.mkdir()
+                pkg_file = dl_dir / "InstallAssistant.pkg"
+                pkg_file.write_bytes(b"pkg")
+
+                c = constants.Constants()
+                c._download_path_override = dl_dir
+
+                panel = gui_macos_installer_download.macOSInstallerCatalogPanel.__new__(
+                    gui_macos_installer_download.macOSInstallerCatalogPanel
+                )
+                panel.constants = c
+                panel.app = mock.Mock()
+                panel._set_step = mock.Mock()
+
+                seen_paths = []
+
+                def _fake_install(_self, path, on_progress=None, on_phase=None):
+                    seen_paths.append(Path(path))
+                    return True
+
+                with (
+                    mock.patch.object(gui_macos_installer_download.gui_support, "IndeterminateProgressPanel", return_value=mock.Mock()),
+                    mock.patch.object(gui_macos_installer_download.macos_installer_handler.InstallerCreation, "install_macOS_installer", _fake_install),
+                ):
+                    panel._validate_and_extract("abc", "abc")
+
+                self.assertEqual(seen_paths, [pkg_file])
+                self.assertFalse(pkg_file.exists())
+
+    def test_gui_callafter_guards_deleted_widgets_and_dedupes_download_progress(self):
+        from opencore_legacy_patcher import constants
+
+        self.assertEqual(constants.Constants().thread_sleep_interval, 0.05)
+
+        wx_stub = _AutoWxModule("wx")
+        wx_stub.CallAfter = lambda fn, *args, **kwargs: fn(*args, **kwargs)
+        wx_stub.Yield = mock.Mock()
+        wx_adv = _AutoWxModule("wx.adv")
+        wx_html2 = _AutoWxModule("wx.html2")
+
+        with mock.patch.dict(sys.modules, {"wx": wx_stub, "wx.adv": wx_adv, "wx.html2": wx_html2}):
+            sys.modules.pop("opencore_legacy_patcher.wx_gui.gui_support", None)
+            sys.modules.pop("opencore_legacy_patcher.wx_gui.gui_download", None)
+            from opencore_legacy_patcher.wx_gui import gui_support, gui_download
+
+            class _FakeWidget:
+                def __init__(self, alive=True, deleting=False):
+                    self.alive = alive
+                    self.deleting = deleting
+                    self.appended = []
+                    self.values = []
+
+                def __bool__(self):
+                    return self.alive
+
+                def IsBeingDeleted(self):
+                    return self.deleting
+
+                def AppendText(self, text):
+                    if not self.alive:
+                        raise RuntimeError("wrapped C/C++ object of type TextCtrl has been deleted")
+                    self.appended.append(text)
+
+                def SetValue(self, value):
+                    if not self.alive:
+                        raise RuntimeError("wrapped C/C++ object of type Gauge has been deleted")
+                    self.values.append(value)
+
+            live_text = _FakeWidget(alive=True, deleting=False)
+            deleting_text = _FakeWidget(alive=True, deleting=True)
+            dead_text = _FakeWidget(alive=False, deleting=False)
+
+            gui_support.ThreadHandler(live_text)._append_safe(live_text, "hello\n")
+            gui_support.ThreadHandler(deleting_text)._append_safe(deleting_text, "skip\n")
+            gui_support.ThreadHandler(dead_text)._append_safe(dead_text, "skip\n")
+            self.assertEqual(live_text.appended, ["hello\n"])
+            self.assertEqual(deleting_text.appended, [])
+            self.assertEqual(dead_text.appended, [])
+
+            live_gauge = _FakeWidget(alive=True)
+            dead_gauge = _FakeWidget(alive=False)
+            cb_live = gui_support.GaugePulseCallback.__new__(gui_support.GaugePulseCallback)
+            cb_live.pulse_thread_active = True
+            cb_live.gauge = live_gauge
+            cb_live._set_value_safe(42)
+            self.assertEqual(live_gauge.values, [42])
+
+            cb_dead = gui_support.GaugePulseCallback.__new__(gui_support.GaugePulseCallback)
+            cb_dead.pulse_thread_active = True
+            cb_dead.gauge = dead_gauge
+            cb_dead._set_value_safe(42)
+            self.assertEqual(dead_gauge.values, [])
+
+            # DownloadPanel deduplicates repeated scaled percentage SetValue calls
+            panel = gui_download.DownloadPanel.__new__(gui_download.DownloadPanel)
+            panel.constants = constants.Constants()
+            panel.constants.thread_sleep_interval = 0
+            panel.app = mock.Mock()
+            panel.item_name = "Test"
+            panel.user_cancelled = False
+            panel.progress_bar = mock.Mock()
+            panel.amount_label = mock.Mock()
+
+            polls = iter([True, True, True, False])
+            pcts = iter([25.1, 25.12, 26.0])
+            dl_obj = mock.Mock()
+            dl_obj.is_active.side_effect = lambda: next(polls)
+            dl_obj.get_percent.side_effect = lambda: next(pcts)
+            dl_obj.get_time_remaining.return_value = 10
+            dl_obj.downloaded_file_size = 250
+            dl_obj.total_file_size = 1000
+            dl_obj.get_speed.return_value = 100
+            dl_obj.download_complete = True
+            panel.download_obj = dl_obj
+
+            self.assertTrue(panel.run())
+            self.assertEqual(
+                [call.args[0] for call in panel.progress_bar.SetValue.call_args_list],
+                [251, 260],
+            )
 
 
 if __name__ == "__main__":

@@ -43,7 +43,7 @@ import tempfile
 
 from pathlib   import Path
 from functools import cache
-from typing    import Optional, Union
+from typing    import Callable, Optional, Union
 
 from .mount import (
     RootVolumeMount,
@@ -53,7 +53,9 @@ from .utilities import (
     install_new_file,
     remove_file,
     PatcherSupportPkgMount,
-    KernelDebugKitMerge
+    KernelDebugKitMerge,
+    PendingUpdateHandler,
+    PendingUpdateInfo,
 )
 
 from .. import constants
@@ -94,6 +96,7 @@ class PatchSysVolume:
         offline_assets_dir: Optional[Union[str, Path]] = None,
         passphrase: Optional[str] = None,
         interactive_unlock: bool = False,
+        pending_update_prompt: Optional[Callable[[PendingUpdateInfo], bool]] = None,
     ) -> None:
         self.model = model
         self.constants: constants.Constants = global_constants
@@ -108,6 +111,9 @@ class PatchSysVolume:
         self.offline_assets_dir: Optional[Path] = Path(resolved_offline) if resolved_offline else None
         self.passphrase: Optional[str] = passphrase
         self.interactive_unlock: bool = interactive_unlock
+        self.pending_update_prompt = pending_update_prompt
+        self.pending_update_detected: Optional[PendingUpdateInfo] = None
+        self.pending_update_requires_reboot: bool = False
 
         self.root_supports_snapshot = utilities.check_if_root_is_apfs_snapshot()
         self.constants.root_patcher_succeeded = False # Reset Variable each time we start
@@ -250,6 +256,7 @@ class PatchSysVolume:
         Run sanity check before continuing patching
         """
         logging.info("- Running sanity checks before patching")
+        self.pending_update_detected = None
 
         mounted_system_version = Path(self.mount_location) / "System/Library/CoreServices/SystemVersion.plist"
 
@@ -261,6 +268,14 @@ class PatchSysVolume:
             with open(mounted_system_version, "rb") as f:
                 mounted_data = plistlib.load(f)
             if mounted_data["ProductBuildVersion"] != self._target_os_build:
+                self.pending_update_detected = PendingUpdateInfo(
+                    expected_version=self._target_os_version,
+                    expected_build=self._target_os_build,
+                    found_version=mounted_data.get("ProductVersion"),
+                    found_build=mounted_data.get("ProductBuildVersion"),
+                    reason="version_mismatch",
+                    is_offline_target=self.is_offline_target,
+                )
                 logging.error(
                     f"- SystemVersion.plist build version mismatch: found {mounted_data['ProductVersion']} ({mounted_data['ProductBuildVersion']}), expected {self._target_os_version} ({self._target_os_build})"
                     )
@@ -271,6 +286,58 @@ class PatchSysVolume:
             return False
 
         return True
+
+
+    def _build_pending_update_handler(self) -> PendingUpdateHandler:
+        snapshot_mount = (
+            self.mount_obj.volume_group.system_mount
+            if (self.is_offline_target and self.mount_obj.volume_group)
+            else "/"
+        )
+        return PendingUpdateHandler(
+            self.mount_obj.root_volume_identifier,
+            self._target_os,
+            is_offline_target=self.is_offline_target,
+            data_mount=self.mount_location_data,
+            snapshot_mount_path=snapshot_mount,
+            purge_tool_path=self.constants.purge_pending_update_path,
+        )
+
+
+    def _handle_pending_update(self, pending_info: PendingUpdateInfo) -> bool:
+        if self.pending_update_prompt is None or not self.root_supports_snapshot:
+            return False
+
+        if not bool(self.pending_update_prompt(pending_info)):
+            logging.info("- User declined to clear pending update")
+            return False
+
+        self._unmount_root_vol()
+
+        handler = self._build_pending_update_handler()
+        if handler.purge_with_tool():
+            if self._mount_root_vol() is True and self._run_sanity_checks() is True:
+                logging.info("- Pending update purged successfully, continuing with root patching")
+                return True
+            logging.warning("- Pending update still detected after purgePendingUpdate; falling back to manual cleanup")
+            self._unmount_root_vol()
+
+        clear_result = handler.clear()
+
+        if self._mount_root_vol() is True and self._run_sanity_checks() is True:
+            logging.info("- Pending update cleared successfully, continuing with root patching")
+            return True
+
+        self._unmount_root_vol()
+
+        if clear_result.revert_scheduled or handler.has_revert_to_snapshot_flag():
+            self.pending_update_requires_reboot = True
+            logging.warning("- Pending update files were cleared and the root volume is scheduled to revert on next reboot")
+            logging.warning("- Please reboot your Mac and run Post-Install Root Patch again")
+        else:
+            logging.error("- Failed to clear pending update; cannot continue with patching")
+
+        return False
 
 
     def _merge_kdk_with_root(self, save_hid_cs: bool = False) -> None:
@@ -634,10 +701,21 @@ class PatchSysVolume:
                         target_data_mount=self.mount_location_data if self.is_offline_target else None,
                     )
 
-        if any(x in required_patches for x in ["AMD Legacy GCN", "AMD Legacy Polaris", "AMD Legacy Vega"]):
+        polaris_metal_patched = (
+            "AMD Polaris" in required_patches
+            and "AMDMTLBronzeDriver.bundle" in required_patches["AMD Polaris"]
+            .get(PatchType.OVERWRITE_SYSTEM_VOLUME, {})
+            .get("/System/Library/Extensions", {})
+        )
+        if any(x in required_patches for x in ["AMD Legacy GCN", "AMD Vega", "AMD Navi"]) or polaris_metal_patched:
             helpers.disable_window_server_caching(
                 target_data_mount=self.mount_location_data if self.is_offline_target else None,
                 detected_os=self._target_os,
+            )
+
+        if "Intel Broadwell" in required_patches or "Metal 3802 Common" in required_patches:
+            helpers.clear_graphics_caches(
+                target_data_mount=self.mount_location_data if self.is_offline_target else None,
             )
 
         self._write_patchset(required_patches)
@@ -777,9 +855,27 @@ class PatchSysVolume:
         if "Intel Sandy Bridge" in required_patches:
             sys_patch_helpers.SysPatchHelpers(self.constants).snb_board_id_patch(source_files_path)
 
-        # Fix Broadwell IGC HalfPromotion::visitCallInst intrinsic dispatch in 12.5 libigc.dylib
+        # Fix Broadwell IGC HalfPromotion and Gen8 i16 texture coordinate handling in 12.5 libigc.dylib
         if "Intel Broadwell" in required_patches:
-            sys_patch_helpers.SysPatchHelpers(self.constants).bdw_igc_half_promotion_patch(source_files_path)
+            sys_patch_helpers.SysPatchHelpers(self.constants).bdw_igc_patch(source_files_path)
+
+        # Fix 12.5-25 AMD Vega/Navi IOConnectCallMethod selectors for 12.5-23.4 kexts
+        if self._target_os >= os_data.os_data.tahoe and ("AMD Vega" in required_patches or "AMD Navi" in required_patches):
+            sys_patch_helpers.SysPatchHelpers(self.constants).amd_tahoe_selector_patch(
+                source_files_path,
+                patch_vega="AMD Vega" in required_patches,
+                patch_navi="AMD Navi" in required_patches,
+            )
+
+        # Fix missed Monterey IOSurface::getPixelFormat() offset (0xa4 -> 0x80) in 12.5-23.4 AMDRadeonX5000.kext
+        if (
+            "AMD Vega" in required_patches
+            and required_patches["AMD Vega"]
+            .get(PatchType.OVERWRITE_SYSTEM_VOLUME, {})
+            .get("/System/Library/Extensions", {})
+            .get("AMDRadeonX5000.kext") == "12.5-23.4"
+        ):
+            sys_patch_helpers.SysPatchHelpers(self.constants).amd_vega_iosurface_patch(source_files_path)
 
         # Ensure KDK is properly installed
         self._merge_kdk_with_root(save_hid_cs=True if "Legacy USB 1.1" in required_patches else False)
@@ -794,6 +890,9 @@ class PatchSysVolume:
         """
         Entry function for the patching process
         """
+
+        self.pending_update_detected = None
+        self.pending_update_requires_reboot = False
 
         logging.info("- Starting Patch Process")
         logging.info(f"- Determining Required Patch set for Darwin {self._target_os}")
@@ -818,11 +917,28 @@ class PatchSysVolume:
             return
 
         try:
+            already_sanity_checked = False
             if self._mount_root_vol() is False:
-                logging.error("- Failed to mount root volume, cannot continue with patching!!!")
-                return
+                mount_blocker = (
+                    self._build_pending_update_handler().detect_mount_blocker_info(
+                        self._target_os_version,
+                        self._target_os_build,
+                    )
+                    if (self.root_supports_snapshot and not self.is_offline_target)
+                    else None
+                )
+                if mount_blocker is not None:
+                    self.pending_update_detected = mount_blocker
+                    logging.error("- A pending macOS update appears to be blocking the root volume mount")
+                    if self._handle_pending_update(mount_blocker):
+                        already_sanity_checked = True
+                    else:
+                        return
+                else:
+                    logging.error("- Failed to mount root volume, cannot continue with patching!!!")
+                    return
 
-            if self.is_offline_target and not self._probed_target_os:
+            if not already_sanity_checked and self.is_offline_target and not self._probed_target_os:
                 self._probed_target_os = self._sync_target_os_metadata(
                     target_root=self.mount_location,
                     preboot_root=self.mount_obj.preboot_mount,
@@ -842,11 +958,15 @@ class PatchSysVolume:
                     self._unmount_root_vol()
                     return
 
-            if self._run_sanity_checks() is False:
-                self._unmount_root_vol()
-                logging.error("- Failed sanity checks, cannot continue with patching!!!")
-                logging.error("- Please ensure that you do not have any updates pending")
-                return
+            if not already_sanity_checked and self._run_sanity_checks() is False:
+                if self.pending_update_detected is not None and self._handle_pending_update(self.pending_update_detected):
+                    pass
+                else:
+                    self._unmount_root_vol()
+                    if not self.pending_update_requires_reboot:
+                        logging.error("- Failed sanity checks, cannot continue with patching!!!")
+                        logging.error("- Please ensure that you do not have any updates pending")
+                    return
 
             self._patch_root_vol()
         finally:

@@ -9,7 +9,7 @@ import time
 
 from pathlib import Path
 
-from . import network_handler
+from . import dmg_compat, network_handler
 
 from .. import constants
 
@@ -231,6 +231,7 @@ class PatcherValidation:
                 logging.info("Failed to download Universal-Binaries.dmg")
                 raise Exception("Failed to download Universal-Binaries.dmg")
 
+        dmg_compat.ensure_legacy_dmg_keyblob(Path(self.constants.payload_local_binaries_root_path_dmg))
         logging.info("Validating Root Patch File integrity")
 
         self._unmount_dmg()
@@ -264,8 +265,14 @@ class PatcherValidation:
             self.constants.computer.reported_board_id = "Mac-7BA5B2DFE22DDD8C"
             sys_patch_helpers.SysPatchHelpers(self.constants).snb_board_id_patch(self.constants.payload_local_binaries_root_path)
 
-            logging.info("Validating Broadwell IGC HalfPromotion patcher")
-            sys_patch_helpers.SysPatchHelpers(self.constants).bdw_igc_half_promotion_patch(self.constants.payload_local_binaries_root_path)
+            logging.info("Validating Broadwell IGC patcher")
+            sys_patch_helpers.SysPatchHelpers(self.constants).bdw_igc_patch(self.constants.payload_local_binaries_root_path)
+
+            logging.info("Validating AMD Tahoe selector patcher")
+            sys_patch_helpers.SysPatchHelpers(self.constants).amd_tahoe_selector_patch(self.constants.payload_local_binaries_root_path)
+
+            logging.info("Validating AMD Vega IOSurface kext patcher")
+            sys_patch_helpers.SysPatchHelpers(self.constants).amd_vega_iosurface_patch(self.constants.payload_local_binaries_root_path)
 
             if self.verify_unused_files is True:
                 self._find_unused_files()

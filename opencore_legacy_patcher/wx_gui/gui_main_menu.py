@@ -6,7 +6,6 @@ import wx
 import wx.html2
 import sys
 import logging
-import requests
 import markdown2
 import threading
 import webbrowser
@@ -33,7 +32,9 @@ class HomePanel(wx.Panel):
         self.constants = global_constants
         self.build_button: wx.Button = None
         self.patch_button: wx.Button = None
+        self.update_button: wx.Button = None
         self.model_label: wx.StaticText = None
+        self.status_label: wx.StaticText = None
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -47,16 +48,21 @@ class HomePanel(wx.Panel):
         title.SetFont(gui_support.font_factory(22, wx.FONTWEIGHT_BOLD))
         outer.Add(title, 0, wx.ALIGN_CENTER_HORIZONTAL)
 
-        nightly = " (Nightly)" if not self.constants.commit_info[0].startswith("refs/tags") else ""
+        nightly = " (Nightly)" if not (self.constants.commit_info[0] or "").startswith("refs/tags") else ""
         ver = wx.StaticText(self, label=f"Version {self.constants.patcher_version}{nightly}")
         ver.SetFont(gui_support.font_factory(12, wx.FONTWEIGHT_NORMAL))
         ver.SetForegroundColour(wx.Colour(128, 128, 128))
         outer.Add(ver, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.TOP, 2)
 
         model = self.constants.custom_model or self.constants.computer.real_model
-        self.model_label = wx.StaticText(self, label=f"Model: {model}", size=(480, -1), style=wx.ALIGN_CENTER_HORIZONTAL | wx.ST_NO_AUTORESIZE)
-        self.model_label.SetFont(gui_support.font_factory(13, wx.FONTWEIGHT_NORMAL))
-        outer.Add(self.model_label, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.TOP | wx.BOTTOM, 8)
+        self.model_label = wx.StaticText(self, label=f"Model: {model}", size=(520, -1), style=wx.ALIGN_CENTER_HORIZONTAL | wx.ST_NO_AUTORESIZE)
+        self.model_label.SetFont(gui_support.font_factory(13, wx.FONTWEIGHT_BOLD))
+        outer.Add(self.model_label, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.TOP, 8)
+
+        self.status_label = wx.StaticText(self, label=self._format_status_summary(), size=(560, -1), style=wx.ALIGN_CENTER_HORIZONTAL | wx.ST_NO_AUTORESIZE)
+        self.status_label.SetFont(gui_support.font_factory(11, wx.FONTWEIGHT_NORMAL))
+        self.status_label.SetForegroundColour(wx.Colour(128, 128, 128))
+        outer.Add(self.status_label, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.TOP | wx.BOTTOM, 4)
 
         # 2x2 Main action grid preserving original workflow familiarity
         grid = wx.GridSizer(rows=2, cols=2, vgap=14, hgap=18)
@@ -120,6 +126,12 @@ class HomePanel(wx.Panel):
         outer.Add(grid, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.ALL, 12)
         outer.AddStretchSpacer(1)
 
+        self.update_button = wx.Button(self, label="", size=(220, 26))
+        self.update_button.SetFont(gui_support.font_factory(12, wx.FONTWEIGHT_NORMAL))
+        self.update_button.Bind(wx.EVT_BUTTON, lambda evt: self.app.open_available_update())
+        self.update_button.Hide()
+        outer.Add(self.update_button, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.BOTTOM, 8)
+
         footer_btns = wx.BoxSizer(wx.HORIZONTAL)
         settings_btn = wx.Button(self, label=gui_strings.MAIN_MENU["settings"], size=(120, 30))
         settings_btn.SetFont(gui_support.font_factory(13, wx.FONTWEIGHT_NORMAL))
@@ -141,13 +153,42 @@ class HomePanel(wx.Panel):
         self.SetSizer(outer)
         self.refresh()
 
+    def _format_status_summary(self) -> str:
+        parts = []
+        os_ver = getattr(self.constants, "detected_os_version", "") or ""
+        os_build = getattr(self.constants, "detected_os_build", "") or ""
+        if os_ver:
+            parts.append(f"macOS {os_ver} ({os_build})" if os_build else f"macOS {os_ver}")
+        if self.constants.custom_model:
+            parts.append(f"Target Override (Host: {self.constants.computer.real_model})")
+        else:
+            parts.append("Host Model")
+        oc_ver = getattr(self.constants.computer, "opencore_version", None)
+        if oc_ver:
+            parts.append(f"OpenCore {oc_ver}")
+        else:
+            parts.append("Native Boot")
+        return " • ".join(parts)
+
     def refresh(self) -> None:
         model = self.constants.custom_model or self.constants.computer.real_model
         self.model_label.SetLabel(f"Model: {model}")
+        if self.status_label is not None:
+            self.status_label.SetLabel(self._format_status_summary())
         if self.build_button is not None:
             self.build_button.Enable(gui_support.CheckProperties(self.constants).host_can_build())
         if self.patch_button is not None:
             self.patch_button.Enable(self.constants.detected_os >= os_data.os_data.big_sur)
+        self.Layout()
+
+    def set_available_update(self, info: dict = None) -> None:
+        if self.update_button is None:
+            return
+        if info:
+            self.update_button.SetLabel(gui_strings.MAIN_MENU["update_badge"].format(version=info["Version"]))
+            self.update_button.Show()
+        else:
+            self.update_button.Hide()
         self.Layout()
 
 
@@ -196,10 +237,11 @@ class WebContentPanel(wx.Panel):
 
 class MainFrame(wx.Frame):
     """
-    Single persistent 640x520 application window hosting swappable workflow panels
+    Single persistent resizable application window (minimum 640x520) hosting swappable workflow panels
     """
 
-    WINDOW_SIZE = (640, 520)
+    WINDOW_SIZE = (680, 540)
+    MIN_WINDOW_SIZE = (640, 520)
 
     def __init__(
         self,
@@ -215,13 +257,18 @@ class MainFrame(wx.Frame):
             parent,
             title=title,
             size=self.WINDOW_SIZE,
-            style=wx.DEFAULT_FRAME_STYLE & ~(wx.RESIZE_BORDER | wx.MAXIMIZE_BOX),
+            style=wx.DEFAULT_FRAME_STYLE,
         )
+        self.SetMinSize(self.MIN_WINDOW_SIZE)
         gui_support.GenerateMenubar(self, global_constants).generate()
 
         self.constants = global_constants
         self.title = title
+        self._busy_stack: list[str] = []
         self._busy_reason = ""
+        self._closing = False
+        self._available_update_info: dict = None
+        self._manual_update_check_running: bool = False
         self.constants.update_stage = gui_support.AutoUpdateStages.INACTIVE
 
         self.book = wx.Simplebook(self)
@@ -247,17 +294,38 @@ class MainFrame(wx.Frame):
             wx.CallAfter(self._preflight_checks)
 
     def set_busy(self, busy: bool, reason: str = "") -> None:
-        self._busy_reason = reason if busy else ""
+        if busy:
+            self._busy_stack.append(reason)
+        elif self._busy_stack:
+            self._busy_stack.pop()
+        self._busy_reason = self._busy_stack[-1] if self._busy_stack else ""
+
+    def _warn_busy(self, message: str) -> None:
+        wx.MessageBox(
+            message,
+            "Operation in Progress",
+            wx.OK | wx.ICON_WARNING,
+            parent=self,
+        )
+
+    def request_quit(self) -> None:
+        if self._busy_reason:
+            self._warn_busy(f"Cannot close OpenCore Legacy Patcher while {self._busy_reason} is in progress.")
+            return
+        self.Close()
+
+    def open_settings(self) -> None:
+        if self._busy_reason:
+            self._warn_busy(gui_strings.MAIN_MENU["settings_busy_msg"].format(reason=self._busy_reason))
+            return
+        self.navigate("settings")
 
     def _on_close(self, event: wx.CloseEvent) -> None:
         if self._busy_reason:
-            wx.MessageBox(
-                f"Cannot close OpenCore Legacy Patcher while {self._busy_reason} is in progress.",
-                "Operation in Progress",
-                wx.OK | wx.ICON_WARNING,
-            )
+            self._warn_busy(f"Cannot close OpenCore Legacy Patcher while {self._busy_reason} is in progress.")
             event.Veto()
             return
+        self._closing = True
         self.Destroy()
 
     def _clear_transient_pages(self) -> None:
@@ -267,6 +335,7 @@ class MainFrame(wx.Frame):
             page.Destroy()
 
     def go_home(self) -> None:
+        self.constants.update_stage = gui_support.AutoUpdateStages.INACTIVE
         self.book.SetSelection(0)
         self._clear_transient_pages()
         self.home_panel.refresh()
@@ -275,6 +344,7 @@ class MainFrame(wx.Frame):
         self.home_panel.refresh()
 
     def show_download(self, download_obj, item_name: str, download_icon: str = None, title: str = None) -> bool:
+        prev_page = self.book.GetCurrentPage()
         panel = gui_download.DownloadPanel(
             self.book,
             app=self,
@@ -284,8 +354,21 @@ class MainFrame(wx.Frame):
             download_icon=download_icon,
             title=title,
         )
-        self._swap_page(panel, "download")
-        return panel.run()
+        self.book.AddPage(panel, "download")
+        self.book.SetSelection(self.book.GetPageCount() - 1)
+        self.Layout()
+        try:
+            return panel.run()
+        finally:
+            if prev_page is not None:
+                prev_idx = self.book.FindPage(prev_page)
+                if prev_idx != wx.NOT_FOUND:
+                    self.book.SetSelection(prev_idx)
+            dl_idx = self.book.FindPage(panel)
+            if dl_idx != wx.NOT_FOUND:
+                self.book.RemovePage(dl_idx)
+                panel.Destroy()
+            self.Layout()
 
     def _swap_page(self, panel: wx.Panel, name: str) -> None:
         # Insert new page before deleting old transient page to avoid flashing home_panel
@@ -299,6 +382,8 @@ class MainFrame(wx.Frame):
         self.Layout()
 
     def navigate(self, route: str, **kwargs) -> None:
+        if getattr(self, "_closing", False):
+            return
         if route == "home":
             self.go_home()
             return
@@ -384,16 +469,11 @@ class MainFrame(wx.Frame):
             on_back=None if first_launch else self.go_home,
         )
 
-    def _build_changelog_panel(self, oclp_url: str, oclp_version: str, oclp_github_url: str) -> WebContentPanel:
-        url = self.constants.repo_releases_api
-        try:
-            response = requests.get(url, timeout=10).json()
-            changelog = response["body"].split("## Asset Information")[0]
-        except Exception:
-            changelog = gui_strings.MAIN_MENU["changelog_unavailable"]
+    def _build_changelog_panel(self, oclp_url: str, oclp_version, oclp_github_url: str, oclp_changelog: str = None) -> WebContentPanel:
+        changelog = oclp_changelog or gui_strings.MAIN_MENU["changelog_unavailable"]
 
         html_markdown = markdown2.markdown(changelog, extras=["tables"]).replace("<a href=", "<a target='_blank' href=")
-        nightly = " (Nightly)" if not self.constants.commit_info[0].startswith("refs/tags") else ""
+        nightly = " (Nightly)" if not (self.constants.commit_info[0] or "").startswith("refs/tags") else ""
         html_code = (
             f"<html><head><style>{css_data.updater_css}</style></head>"
             f"<body class='markdown-body'>{html_markdown}</body></html>"
@@ -409,6 +489,12 @@ class MainFrame(wx.Frame):
                 event.Veto()
                 webbrowser.open(target)
 
+        def _skip_version():
+            updates.CheckBinaryUpdates.skip_version(oclp_version)
+            self._available_update_info = None
+            self.home_panel.set_available_update(None)
+            self.go_home()
+
         return WebContentPanel(
             self.book,
             app=self,
@@ -416,26 +502,33 @@ class MainFrame(wx.Frame):
             subtitle=subtitle,
             html_content=html_code,
             buttons=[
+                (gui_strings.MAIN_MENU["skip_version"], _skip_version, False),
                 (gui_strings.MAIN_MENU["dismiss"], self.go_home, False),
                 (gui_strings.MAIN_MENU["view_github"], lambda: webbrowser.open(oclp_github_url), False),
-                (gui_strings.MAIN_MENU["download_install"], lambda: self.navigate("update", url=oclp_url, version_label=oclp_version), True),
+                (gui_strings.MAIN_MENU["download_install"], lambda: self.navigate("update", url=oclp_url, version_label=str(oclp_version)), True),
             ],
             on_nav=_on_nav,
             on_back=self.go_home,
         )
 
     def _preflight_checks(self) -> None:
+        if getattr(self, "_closing", False):
+            return
         if (
             self.constants.computer.build_model is not None
             and self.constants.computer.build_model != self.constants.computer.real_model
             and self.constants.host_is_hackintosh is False
         ):
-            wx.MessageDialog(
+            dlg = wx.MessageDialog(
                 self,
                 gui_strings.MAIN_MENU["unsupported_config_msg"].format(build_model=self.constants.computer.build_model),
                 gui_strings.MAIN_MENU["unsupported_config_title"],
                 style=wx.OK | wx.ICON_EXCLAMATION,
-            ).ShowModal()
+            )
+            try:
+                dlg.ShowModal()
+            finally:
+                dlg.Destroy()
             self.navigate("build")
             return
 
@@ -447,7 +540,11 @@ class MainFrame(wx.Frame):
                 gui_strings.MAIN_MENU["post_update_title"],
                 style=wx.YES_NO | wx.YES_DEFAULT | wx.ICON_INFORMATION,
             )
-            if pop.ShowModal() != wx.ID_YES:
+            try:
+                confirmed = pop.ShowModal() == wx.ID_YES
+            finally:
+                pop.Destroy()
+            if not confirmed:
                 logging.info("Skipping OpenCore and root volume patch update...")
                 return
             logging.info("Updating OpenCore and root volume patches...")
@@ -457,18 +554,101 @@ class MainFrame(wx.Frame):
 
         threading.Thread(target=self._check_for_updates, daemon=True).start()
 
+    def open_available_update(self) -> None:
+        if not self._available_update_info or self._busy_reason:
+            return
+        info = self._available_update_info
+        self.navigate(
+            "changelog",
+            oclp_url=info["Link"],
+            oclp_version=info["Version"],
+            oclp_github_url=info["Github Link"],
+            oclp_changelog=info.get("Changelog"),
+        )
+
+    def _present_available_update(self, info: dict, manual: bool = False) -> None:
+        if getattr(self, "_closing", False):
+            return
+        self._available_update_info = info
+        self.home_panel.set_available_update(info)
+        should_open = (manual and not self._busy_reason) or (
+            not manual and self.book.GetSelection() == 0 and not self._busy_reason
+        )
+        if should_open:
+            self.navigate(
+                "changelog",
+                oclp_url=info["Link"],
+                oclp_version=info["Version"],
+                oclp_github_url=info["Github Link"],
+                oclp_changelog=info.get("Changelog"),
+            )
+
     def _check_for_updates(self) -> None:
         if self.constants.has_checked_updates is True:
             return
-        if global_settings.GlobalEnviromentSettings().read_property("IgnoreAppUpdates") is True:
-            self.constants.ignore_updates = True
+        if not updates.CheckBinaryUpdates.should_auto_check(self.constants):
+            if global_settings.GlobalEnviromentSettings().read_property("IgnoreAppUpdates") is True:
+                self.constants.ignore_updates = True
             return
 
         self.constants.ignore_updates = False
         self.constants.has_checked_updates = True
         info = updates.CheckBinaryUpdates(self.constants).check_binary_updates()
-        if not info:
+        if not info or updates.CheckBinaryUpdates.is_version_skipped(info["Version"]):
             return
 
         logging.info(f"New version: {info['Version']}")
-        wx.CallAfter(self.navigate, "changelog", oclp_url=info["Link"], oclp_version=info["Version"], oclp_github_url=info["Github Link"])
+        wx.CallAfter(self._present_available_update, info, False)
+
+    def check_for_updates_manual(self) -> None:
+        if self._busy_reason:
+            wx.MessageBox(
+                gui_strings.MAIN_MENU["update_check_busy_msg"].format(reason=self._busy_reason),
+                "Operation in Progress",
+                wx.OK | wx.ICON_WARNING,
+                parent=self,
+            )
+            return
+        if self.constants.special_build is True:
+            wx.MessageBox(
+                gui_strings.MAIN_MENU["special_build_update_msg"].format(version=self.constants.patcher_version),
+                gui_strings.MAIN_MENU["up_to_date_title"],
+                wx.OK | wx.ICON_INFORMATION,
+                parent=self,
+            )
+            return
+        if self._manual_update_check_running:
+            return
+
+        self._manual_update_check_running = True
+
+        def _worker() -> None:
+            checker = updates.CheckBinaryUpdates(self.constants)
+            info = checker.check_binary_updates(force=True)
+            wx.CallAfter(self._on_manual_update_check_done, info, checker.last_error)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_manual_update_check_done(self, info: dict, error: str) -> None:
+        self._manual_update_check_running = False
+        if getattr(self, "_closing", False):
+            return
+        if info:
+            self._present_available_update(info, manual=True)
+            return
+        if error:
+            wx.MessageBox(
+                gui_strings.MAIN_MENU["update_check_failed_msg"],
+                gui_strings.MAIN_MENU["update_check_failed_title"],
+                wx.OK | wx.ICON_WARNING,
+                parent=self,
+            )
+            return
+        self._available_update_info = None
+        self.home_panel.set_available_update(None)
+        wx.MessageBox(
+            gui_strings.MAIN_MENU["up_to_date_msg"].format(version=self.constants.patcher_version),
+            gui_strings.MAIN_MENU["up_to_date_title"],
+            wx.OK | wx.ICON_INFORMATION,
+            parent=self,
+        )

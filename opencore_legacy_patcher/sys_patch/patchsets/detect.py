@@ -295,10 +295,10 @@ class HardwarePatchsetDetection:
         try:
             with oclp_patch_path.open("rb") as patch_file:
                 oclp_plist = plistlib.load(patch_file)
-            installed_version = packaging.version.parse(oclp_plist["OpenCore Legacy Patcher"])
         except Exception:
             return False
 
+        installed_version = oclp_plist.get("OpenCore Legacy Patcher", "unknown")
         for hardware in present_hardware:
             if hardware.requires_unpatch(oclp_plist):
                 logging.error(f"{hardware.name()} patches installed by OCLP {installed_version} require unpatching before repatching")
@@ -413,9 +413,14 @@ class HardwarePatchsetDetection:
                 oclp_plist = plistlib.load(f)
         except Exception:
             return False
-        if "Legacy Wireless" in oclp_plist or "Modern Wireless" in oclp_plist:
-            return True
-        return False
+        networking_keys = {
+            "Legacy Wireless",
+            "Legacy Wireless Extended",
+            "Modern Wireless",
+            "Modern Wireless Common",
+            "Modern Wireless Extended",
+        }
+        return bool(networking_keys.intersection(oclp_plist))
 
 
     def _is_cached_kernel_debug_kit_present(self) -> bool:
@@ -519,15 +524,6 @@ class HardwarePatchsetDetection:
                 if hardware.hardware_variant_graphics_subclass() == HardwareVariantGraphicsSubclass.NON_METAL_GRAPHICS:
                     logging.info(f"  Stripping out {hardware.name()}")
                     present_hardware.remove(hardware)
-
-        if metal_3802_gpu_present and metal_31001_gpu_present and self._xnu_major >= os_data.sequoia.value:
-            if metal_31001_name != "Graphics: AMD Legacy GCN":
-                logging.error("Cannot mix Metal 3802 and Metal 31001 GPUs on macOS Sequoia or newer")
-                logging.error("Stripping out Metal 3802 GPUs")
-                for hardware in list(present_hardware):
-                    if hardware.hardware_variant_graphics_subclass() == HardwareVariantGraphicsSubclass.METAL_3802_GRAPHICS:
-                        logging.error(f"  Stripping out {hardware.name()}")
-                        present_hardware.remove(hardware)
 
         return present_hardware
 

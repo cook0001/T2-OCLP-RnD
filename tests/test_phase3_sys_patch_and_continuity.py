@@ -10,95 +10,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-
-def _install_linux_stubs_if_needed() -> None:
-    if sys.platform == "darwin":
-        return
-
-    if "objc" not in sys.modules:
-        objc = types.ModuleType("objc")
-        objc.loadBundleFunctions = lambda *args, **kwargs: None
-        objc.loadBundleVariables = lambda *args, **kwargs: None
-        sys.modules["objc"] = objc
-
-    if "CoreFoundation" not in sys.modules:
-        cf = types.ModuleType("CoreFoundation")
-        cf.kCFAllocatorDefault = None
-        cf.kCFPreferencesAnyHost = None
-        cf.kCFPreferencesAnyUser = None
-        cf.CFPreferencesCopyValue = lambda *args, **kwargs: None
-        cf.CFRelease = lambda *args, **kwargs: None
-        sys.modules["CoreFoundation"] = cf
-
-    if "Foundation" not in sys.modules:
-        foundation = types.ModuleType("Foundation")
-        foundation.NSBundle = type(
-            "NSBundle",
-            (),
-            {
-                "bundleWithPath_": classmethod(lambda cls, path: None),
-                "bundleWithIdentifier_": classmethod(lambda cls, ident: None),
-            },
-        )
-        foundation.NSUserDefaults = type(
-            "NSUserDefaults",
-            (),
-            {"standardUserDefaults": classmethod(lambda cls: types.SimpleNamespace(dictionaryRepresentation=lambda: {}))},
-        )
-        sys.modules["Foundation"] = foundation
-
-    if "PyObjCTools" not in sys.modules:
-        pyobjctools = types.ModuleType("PyObjCTools")
-        conversion = types.ModuleType("PyObjCTools.Conversion")
-        conversion.propertyListFromPythonCollection = lambda x: x
-        conversion.pythonCollectionFromPropertyList = lambda x: x
-        pyobjctools.Conversion = conversion
-        sys.modules["PyObjCTools"] = pyobjctools
-        sys.modules["PyObjCTools.Conversion"] = conversion
-
-    if "py_sip_xnu" not in sys.modules:
-        py_sip_xnu = types.ModuleType("py_sip_xnu")
-
-        class _SipXnu:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            def get_sip_status(self):
-                return types.SimpleNamespace(value=0, can_edit_root=True, can_load_arbitrary_kexts=True)
-
-        py_sip_xnu.SipXnu = _SipXnu
-        sys.modules["py_sip_xnu"] = py_sip_xnu
-
-    if "requests" not in sys.modules:
-        requests = types.ModuleType("requests")
-        exceptions = types.ModuleType("requests.exceptions")
-
-        class RequestException(Exception):
-            pass
-
-        exceptions.RequestException = RequestException
-        exceptions.Timeout = RequestException
-        exceptions.ConnectionError = RequestException
-        exceptions.HTTPError = RequestException
-        requests.exceptions = exceptions
-        requests.RequestException = RequestException
-        requests.Response = type("Response", (), {"status_code": 200, "content": b"", "text": "", "headers": {}, "json": lambda self: {}})
-        requests.Session = type(
-            "Session",
-            (),
-            {
-                "get": lambda self, *a, **kw: requests.Response(),
-                "head": lambda self, *a, **kw: requests.Response(),
-                "mount": lambda self, *a, **kw: None,
-            },
-        )
-        requests.get = lambda *args, **kwargs: requests.Response()
-        requests.head = lambda *args, **kwargs: requests.Response()
-        sys.modules["requests"] = requests
-        sys.modules["requests.exceptions"] = exceptions
+try:
+    from tests._linux_stubs import install_linux_stubs_if_needed, install_wx_stubs_if_needed
+except ModuleNotFoundError:
+    from _linux_stubs import install_linux_stubs_if_needed, install_wx_stubs_if_needed
 
 
-_install_linux_stubs_if_needed()
+install_linux_stubs_if_needed()
 
 from opencore_legacy_patcher import constants  # noqa: E402
 from opencore_legacy_patcher.datasets import os_data  # noqa: E402
@@ -151,6 +69,16 @@ def _write_plist(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("wb") as f:
         plistlib.dump(data, f)
+
+
+def _mock_root_volume_mount():
+    mount_obj = mock.Mock()
+    mount_obj.is_offline_target = False
+    mount_obj.root_volume_identifier = "disk1s4"
+    mount_obj.data_mount = ""
+    mount_obj.preboot_mount = ""
+    mount_obj.volume_group = None
+    return mock.patch("opencore_legacy_patcher.sys_patch.sys_patch.RootVolumeMount", return_value=mount_obj)
 
 
 class HardwarePatchsetDetectionOfflineTests(unittest.TestCase):
@@ -235,7 +163,7 @@ class HardwarePatchsetDetectionOfflineTests(unittest.TestCase):
                 sys_root / "System/Library/Extensions/System.kext/Contents/Info.plist",
                 {"CFBundleVersion": "24.2.0"},
             )
-            # Legacy Wireless v2.3.2 on target requires unpatching first (unpatch_required == "2.4.0")
+            # Legacy Wireless v2.3.2 on target requires unpatching first (requires_unpatch for < 2.5.0)
             _write_plist(
                 sys_root / "System/Library/CoreServices/OpenCore-Legacy-Patcher.plist",
                 {"OpenCore Legacy Patcher": "2.3.2", "Legacy Wireless": {"Placeholder": True}},
@@ -254,6 +182,106 @@ class HardwarePatchsetDetectionOfflineTests(unittest.TestCase):
                 det = HardwarePatchsetDetection(c, target_root=sys_root, target_data=data_root)
                 self.assertTrue(det._already_has_networking_patches())
                 self.assertTrue(det.device_properties[HardwarePatchsetValidation.REPATCHING_NOT_SUPPORTED])
+                self.assertFalse(det.can_patch)
+
+    def test_mbp141_sequoia_modern_wireless_unpatch_gate_241_vs_251(self):
+        wifi = device_probe.Broadcom(vendor_id=0x14E4, device_id=0x43BA, class_code=0x028000)
+        wifi.chipset = device_probe.Broadcom.Chipsets.AirportBrcmNIC
+
+        cases = (
+            ("oclp_241", {"OpenCore Legacy Patcher": "v2.4.1", "Modern Wireless": {"Placeholder": True}}, True, False),
+            ("oclp_251", {"OpenCore Legacy Patcher": "v2.5.1", "Modern Wireless Common": {"Placeholder": True}}, False, True),
+        )
+        for label, manifest, expected_blocked, expected_can_patch in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                sys_root = Path(tmp) / "TargetSys"
+                data_root = Path(tmp) / "TargetData"
+                data_root.mkdir(parents=True)
+                _write_plist(
+                    sys_root / "System/Library/CoreServices/SystemVersion.plist",
+                    {"ProductVersion": "15.7", "ProductBuildVersion": "24G200"},
+                )
+                _write_plist(
+                    sys_root / "System/Library/Extensions/System.kext/Contents/Info.plist",
+                    {"CFBundleVersion": "24.6.0"},
+                )
+                _write_plist(
+                    sys_root / "System/Library/CoreServices/OpenCore-Legacy-Patcher.plist",
+                    manifest,
+                )
+
+                c = _make_constants_for_host("MacBookPro14,1")
+                c.detected_os = os_data.os_data.sequoia.value
+                c.detected_os_minor = 7
+                c.detected_os_build = "24G200"
+                c.detected_os_version = "15.7"
+                c.computer.wifi = wifi
+
+                with mock.patch("opencore_legacy_patcher.sys_patch.mount.APFSVolumeResolver.resolve_target", side_effect=RuntimeError("no diskutil")), \
+                     mock.patch("opencore_legacy_patcher.sys_patch.patchsets.detect.utilities.get_nvram", return_value="-allow_fv"), \
+                     mock.patch("opencore_legacy_patcher.sys_patch.patchsets.detect.utilities.csr_decode", return_value=False), \
+                     mock.patch("opencore_legacy_patcher.sys_patch.patchsets.detect.utilities.check_secure_boot_level", return_value=False), \
+                     mock.patch("opencore_legacy_patcher.sys_patch.patchsets.detect.amfi_detect.AmfiConfigurationDetection.check_config", return_value=True):
+                    det = HardwarePatchsetDetection(
+                        c,
+                        xnu_major=os_data.os_data.sequoia.value,
+                        xnu_minor=7,
+                        os_build="24G200",
+                        os_version="15.7",
+                        target_root=sys_root,
+                        target_data=data_root,
+                    )
+                    self.assertTrue(det._already_has_networking_patches())
+                    self.assertEqual(
+                        det.device_properties[HardwarePatchsetValidation.REPATCHING_NOT_SUPPORTED],
+                        expected_blocked,
+                    )
+                    self.assertEqual(det.can_patch, expected_can_patch)
+
+    def test_missing_network_keeps_non_network_patches_when_modern_wireless_common_installed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sys_root = Path(tmp) / "TargetSys"
+            data_root = Path(tmp) / "TargetData"
+            data_root.mkdir(parents=True)
+            _write_plist(
+                sys_root / "System/Library/CoreServices/SystemVersion.plist",
+                {"ProductVersion": "15.7", "ProductBuildVersion": "24G200"},
+            )
+            _write_plist(
+                sys_root / "System/Library/Extensions/System.kext/Contents/Info.plist",
+                {"CFBundleVersion": "24.6.0"},
+            )
+            _write_plist(
+                sys_root / "System/Library/CoreServices/OpenCore-Legacy-Patcher.plist",
+                {"OpenCore Legacy Patcher": "v2.5.1", "Modern Wireless Common": {"Placeholder": True}},
+            )
+
+            gpu = device_probe.AMD(vendor_id=0x1002, device_id=0x6798, class_code=0x030000)
+            wifi = device_probe.Broadcom(vendor_id=0x14E4, device_id=0x43BA, class_code=0x028000)
+            wifi.chipset = device_probe.Broadcom.Chipsets.AirportBrcmNIC
+            c = _make_constants_for_host("MacPro6,1", gpus=[gpu])
+            c.computer.wifi = wifi
+
+            with mock.patch("opencore_legacy_patcher.sys_patch.mount.APFSVolumeResolver.resolve_target", side_effect=RuntimeError("no diskutil")), \
+                 mock.patch("opencore_legacy_patcher.sys_patch.patchsets.detect.utilities.get_nvram", return_value="-allow_fv"), \
+                 mock.patch("opencore_legacy_patcher.sys_patch.patchsets.detect.utilities.csr_decode", return_value=False), \
+                 mock.patch("opencore_legacy_patcher.sys_patch.patchsets.detect.utilities.check_secure_boot_level", return_value=False), \
+                 mock.patch("opencore_legacy_patcher.sys_patch.patchsets.detect.amfi_detect.AmfiConfigurationDetection.check_config", return_value=True), \
+                 mock.patch.object(HardwarePatchsetDetection, "_is_cached_kernel_debug_kit_present", return_value=False), \
+                 mock.patch.object(HardwarePatchsetDetection, "_is_cached_metallib_support_pkg_present", return_value=False), \
+                 mock.patch("opencore_legacy_patcher.sys_patch.patchsets.detect.network_handler.NetworkUtilities.verify_network_connection", return_value=False):
+                det = HardwarePatchsetDetection(
+                    c,
+                    xnu_major=os_data.os_data.sequoia.value,
+                    xnu_minor=7,
+                    os_build="24G200",
+                    os_version="15.7",
+                    target_root=sys_root,
+                    target_data=data_root,
+                )
+                self.assertTrue(det._already_has_networking_patches())
+                self.assertTrue(det.device_properties[HardwarePatchsetValidation.MISSING_NETWORK_CONNECTION])
+                self.assertTrue(det.device_properties.get("Graphics: AMD Legacy GCN"))
                 self.assertFalse(det.can_patch)
 
 
@@ -863,6 +891,824 @@ class PatchSysVolumeEndToEndOfflineTests(unittest.TestCase):
             self.assertTrue((data_root / "Library/Application Support/Dortania/OpenCore-Patcher.app/Contents/MacOS/OpenCore-Patcher").is_file())
             self.assertTrue((data_root / "Library/LaunchDaemons/com.dortania.opencore-legacy-patcher.os-caching.plist").is_file())
             self.assertTrue((data_root / "Library/LaunchAgents/com.dortania.opencore-legacy-patcher.auto-patch.plist").is_file())
+
+
+class BroadwellGraphicsCacheAndSigningTests(unittest.TestCase):
+    def test_adhoc_resign_macho_populates_text_exec_segment_fields(self):
+        import struct
+
+        text_fileoff = 0
+        text_filesize = 0x2000
+        cs_dataoff = 0x2000
+        cs_datasize = 0x1000
+
+        text_seg = struct.pack(
+            "<II16sQQQQIIII",
+            0x19,  # LC_SEGMENT_64
+            72,
+            b"__TEXT".ljust(16, b"\x00"),
+            0,
+            text_filesize,
+            text_fileoff,
+            text_filesize,
+            5,
+            5,
+            0,
+            0,
+        )
+        cs_cmd = struct.pack("<IIII", 0x1D, 16, cs_dataoff, cs_datasize)
+        header = struct.pack(
+            "<IIIIIIII",
+            0xFEEDFACF,
+            0x01000007,
+            3,
+            6,  # MH_DYLIB
+            2,
+            len(text_seg) + len(cs_cmd),
+            0,
+            0,
+        )
+        blob = bytearray(cs_dataoff + cs_datasize)
+        blob[0:len(header)] = header
+        blob[len(header):len(header) + len(text_seg)] = text_seg
+        blob[len(header) + len(text_seg):len(header) + len(text_seg) + len(cs_cmd)] = cs_cmd
+
+        sys_patch_helpers.SysPatchHelpers._adhoc_resign_macho(blob, "com.apple.libigc")
+
+        cd_off = cs_dataoff + struct.unpack_from(">I", blob, cs_dataoff + 16)[0]
+        vals = struct.unpack_from(">9I4B4I4Q", blob, cd_off)
+        self.assertEqual(vals[0], 0xFADE0C02)
+        self.assertEqual(vals[2], 0x20400)
+        self.assertEqual(vals[3], 0x2)
+        self.assertEqual(vals[18], text_fileoff)
+        self.assertEqual(vals[19], text_filesize)
+        self.assertEqual(vals[20], 0)
+
+    def test_clear_broadwell_graphics_caches_targets_metal_and_icon_caches_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data_root = Path(tmp) / "TargetData"
+            should_delete = [
+                data_root / "private/var/folders/zz/ws/C/com.apple.metal/16777236_4000/functions.data",
+                data_root / "private/var/folders/zz/ws/C/WindowServer/com.apple.WindowServer/cache.bin",
+                data_root / "private/var/folders/kq/usr/C/com.apple.dock/com.apple.metal/functions.data",
+                data_root / "private/var/folders/kq/usr/C/com.apple.dock/com.apple.metalfe/fe.bin",
+                data_root / "private/var/folders/kq/usr/C/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/f.data",
+                data_root / "private/var/folders/kq/usr/C/com.apple.dock.iconcache",
+                data_root / "private/var/folders/kq/usr/C/com.apple.iconservices/store.bin",
+                data_root / "Library/Caches/com.apple.iconservices.store/item1",
+            ]
+            should_keep = [
+                data_root / "private/var/folders/kq/usr/T/com.apple.iconservicesagent/tmpfile",
+                data_root / "private/var/folders/kq/usr/C/com.apple.unrelated/data.bin",
+                data_root / "Library/Caches/com.apple.unrelated/keep.bin",
+            ]
+            for p in should_delete + should_keep:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(b"x")
+
+            with mock.patch(
+                "opencore_legacy_patcher.sys_patch.sys_patch_helpers.subprocess_wrapper.run_as_root",
+                side_effect=lambda cmd, **kw: subprocess.run(cmd, **kw),
+            ):
+                sys_patch_helpers.SysPatchHelpers(_make_constants_for_host()).clear_broadwell_graphics_caches(
+                    target_data_mount=data_root,
+                )
+
+            for p in should_delete:
+                self.assertFalse(p.exists(), f"Expected cache removal: {p}")
+            for p in should_keep:
+                self.assertTrue(p.exists(), f"Unexpected removal: {p}")
+
+    @staticmethod
+    def _build_synthetic_bdw_libigc(dest: Path) -> None:
+        import struct
+
+        text_filesize = 0xA20000
+        cs_dataoff = text_filesize
+        cs_datasize = 0x20000
+        text_seg = struct.pack(
+            "<II16sQQQQIIII",
+            0x19, 72, b"__TEXT".ljust(16, b"\x00"),
+            0, text_filesize, 0, text_filesize, 5, 5, 0, 0,
+        )
+        cs_cmd = struct.pack("<IIII", 0x1D, 16, cs_dataoff, cs_datasize)
+        header = struct.pack("<IIIIIIII", 0xFEEDFACF, 0x01000007, 3, 6, 2, len(text_seg) + len(cs_cmd), 0, 0)
+
+        blob = bytearray(cs_dataoff + cs_datasize)
+        blob[0:len(header)] = header
+        blob[len(header):len(header) + len(text_seg)] = text_seg
+        blob[len(header) + len(text_seg):len(header) + len(text_seg) + len(cs_cmd)] = cs_cmd
+
+        # Populate expected HalfPromotion window, LLVM/vISA targets, and hook sites
+        hp_orig = bytes.fromhex(
+            "488b7ee8807f1000755f4885ff745a4889f3"
+            "f6472120"
+            "7416488b0380780801750d4c89f74889dee846000000eb3b"
+        )
+        blob[0x1D40DE:0x1D40DE + len(hp_orig)] = hp_orig
+        for off, raw in (
+            (0xA1DE00, "554889e5b8b00600"),
+            (0xA1DE10, "554889e5b8c80600"),
+            (0xA1F050, "554889e54157415641554154534883ec184189f6"),
+            (0x7718A0, "554889e54157415641554154534883ec2848894dd0"),
+            (0x0A3C69, "498d47604889442448"),
+            (0x0A3F96, "498b7f28498b4760"),
+            (0x0A4054, "488944244848895c2468"),
+            (0x0A4B84, "498b4508488b78e8"),
+            (0x0A5534, "4d8b67280f28842490000000"),
+            (0x587580, "554889e54883e4f8488d3de17b7e00ff"),
+            (0x46AA70, "554889e541574156534883e4f04883ec104189f7"),
+            (0x4017F0, "554889e54157415641554154534883e4f04883ec3044894c241c4489"),
+            (0x50D560, "554889e54157415641554154534883e4f04883ec3044894c240c4489"),
+            (0x4029A0, "554889e54883e4f04489c04989cb4989"),
+            (0x422240, "554889e54157415641554154534883e4f04883ec104989d7"),
+            (0x4038A0, "554889e54157415641554154534883e4f04883ec104989fe"),
+            (0x4E671D, "c7042408000000"),
+            (0x4E6989, "488b7c24384489fe"),
+        ):
+            b = bytes.fromhex(raw)
+            blob[off:off + len(b)] = b
+
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(blob)
+
+    def test_bdw_igc_patch_applies_all_fixes_idempotently_and_enforces_guards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src_root = Path(tmp) / "Universal-Binaries"
+            igc = src_root / "12.5/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/MacOS/libigc.dylib"
+            self._build_synthetic_bdw_libigc(igc)
+
+            helpers = sys_patch_helpers.SysPatchHelpers(_make_constants_for_host())
+            helpers.bdw_igc_patch(src_root)
+
+            patched = igc.read_bytes()
+            self.assertEqual(patched[0x1D40F0:0x1D40F4], bytes.fromhex("837f2400"))
+            self.assertEqual(patched[0x2800:0x280C], bytes.fromhex("4889f04885f60f84a3000000"))
+            self.assertEqual(patched[0x0A3C69:0x0A3C72], bytes.fromhex("e842ecf5ff0f1f4000"))
+            self.assertEqual(patched[0x0A5534:0x0A5540], bytes.fromhex("e847d4f5ff0f1f8000000000"))
+            self.assertEqual(patched[0x29A0:0x29B0], bytes.fromhex("e8db4b580083f8020f8c893d4e00c704"))
+            self.assertEqual(patched[0x4E671D:0x4E6724], bytes.fromhex("e97ec2b1ff6690"))
+            self.assertEqual(patched[0x4E6989:0x4E6991], bytes.fromhex("e932c0b1ff0f1f00"))
+
+            # Second pass is a no-op
+            helpers.bdw_igc_patch(src_root)
+            self.assertEqual(igc.read_bytes(), patched)
+
+            # Non-zero cave guards and mismatched hook/target sites must fail loudly
+            for corrupt_off in (0x2810, 0x0A4B84, 0x29B0, 0x4E6989, 0x46AA70):
+                self._build_synthetic_bdw_libigc(igc)
+                corrupt = bytearray(igc.read_bytes())
+                corrupt[corrupt_off] ^= 0xFF
+                igc.write_bytes(corrupt)
+                with self.assertRaises(Exception):
+                    helpers.bdw_igc_patch(src_root)
+
+
+class AmdTahoeSelectorPatchTests(unittest.TestCase):
+    _VEGA_MTL_IOSURF_ORIG = bytes.fromhex("459048894424100f57c00f11042489dfbe02010000b9010000004531c04531c9e893f526")
+    _VEGA_MTL_ACQ_ORIG = bytes.fromhex("100f57c00f11042441b90c00000089c7be0501000031d231c9e884de2c00498b45006641")
+    _VEGA_GL_IOSURF_ORIG = bytes.fromhex("24184c896424100f57c00f11042489c7be020100004c89eab9010000004531c04531c9e8")
+    _NAVI_MTL_IOSURF_ORIG = bytes.fromhex("459048894424100f57c00f11042489dfbe02010000b9010000004531c04531c9e86d8926")
+    _NAVI_MTL_ACQ_ORIG = bytes.fromhex("100f57c00f11042441b90c00000089c7be0501000031d231c9e8ac743a00498b45006641")
+    _NAVI_GL_IOSURF_ORIG = bytes.fromhex("24184c896424100f57c00f11042489c7be020100004c89eab9010000004531c04531c9e8")
+    _VEGA_KEXT_IOSURF_ORIG = bytes.fromhex("0000027522498b86e0000000488b401081b8a400000076303234750b498186c8000000000400005b415e")
+
+    @staticmethod
+    def _write_synthetic_macho(dest: Path, payloads: list[tuple[int, bytes]]) -> None:
+        import struct
+
+        text_filesize = 0x4000
+        cs_dataoff = text_filesize
+        cs_datasize = 0x1000
+        text_seg = struct.pack(
+            "<II16sQQQQIIII",
+            0x19, 72, b"__TEXT".ljust(16, b"\x00"),
+            0, text_filesize, 0, text_filesize, 5, 5, 0, 0,
+        )
+        cs_cmd = struct.pack("<IIII", 0x1D, 16, cs_dataoff, cs_datasize)
+        header = struct.pack("<IIIIIIII", 0xFEEDFACF, 0x01000007, 3, 6, 2, len(text_seg) + len(cs_cmd), 0, 0)
+
+        blob = bytearray(cs_dataoff + cs_datasize)
+        blob[0:len(header)] = header
+        blob[len(header):len(header) + len(text_seg)] = text_seg
+        blob[len(header) + len(text_seg):len(header) + len(text_seg) + len(cs_cmd)] = cs_cmd
+        for off, raw in payloads:
+            blob[off:off + len(raw)] = raw
+
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(blob)
+
+    def _build_synthetic_amd_tree(self, src_root: Path) -> dict[str, Path]:
+        files = {
+            "vega_mtl": (
+                src_root / "12.5-25/System/Library/Extensions/AMDRadeonX5000MTLDriver.bundle/Contents/MacOS/AMDRadeonX5000MTLDriver",
+                [(0x1000, self._VEGA_MTL_ACQ_ORIG), (0x2000, self._VEGA_MTL_IOSURF_ORIG)],
+            ),
+            "vega_gl": (
+                src_root / "12.5-25/System/Library/Extensions/AMDRadeonX5000GLDriver.bundle/Contents/MacOS/AMDRadeonX5000GLDriver",
+                [(0x1000, self._VEGA_GL_IOSURF_ORIG)],
+            ),
+            "navi_mtl": (
+                src_root / "12.5-25/System/Library/Extensions/AMDRadeonX6000MTLDriver.bundle/Contents/MacOS/AMDRadeonX6000MTLDriver",
+                [(0x1000, self._NAVI_MTL_ACQ_ORIG), (0x2000, self._NAVI_MTL_IOSURF_ORIG)],
+            ),
+            "navi_gl": (
+                src_root / "12.5-25/System/Library/Extensions/AMDRadeonX6000GLDriver.bundle/Contents/MacOS/AMDRadeonX6000GLDriver",
+                [(0x1000, self._NAVI_GL_IOSURF_ORIG)],
+            ),
+        }
+        for path, payloads in files.values():
+            self._write_synthetic_macho(path, payloads)
+        return {k: v[0] for k, v in files.items()}
+
+    def test_amd_tahoe_selector_patch_gating_resigning_idempotency_and_guards(self):
+        import struct
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src_root = Path(tmp) / "Universal-Binaries"
+            files = self._build_synthetic_amd_tree(src_root)
+            helpers = sys_patch_helpers.SysPatchHelpers(_make_constants_for_host())
+
+            # Vega-only leaves Navi binaries untouched
+            vega_mtl_orig = files["vega_mtl"].read_bytes()
+            navi_mtl_orig = files["navi_mtl"].read_bytes()
+            navi_gl_orig = files["navi_gl"].read_bytes()
+            helpers.amd_tahoe_selector_patch(src_root, patch_vega=True, patch_navi=False)
+
+            vega_mtl_patched = files["vega_mtl"].read_bytes()
+            self.assertNotEqual(vega_mtl_patched, vega_mtl_orig)
+            self.assertEqual(vega_mtl_patched[0x1000 + 16:0x1000 + 21], bytes.fromhex("be06010000"))
+            self.assertEqual(vega_mtl_patched[0x2000 + 16:0x2000 + 21], bytes.fromhex("be03010000"))
+            self.assertEqual(files["vega_gl"].read_bytes()[0x1000 + 16:0x1000 + 21], bytes.fromhex("be03010000"))
+            self.assertEqual(files["navi_mtl"].read_bytes(), navi_mtl_orig)
+            self.assertEqual(files["navi_gl"].read_bytes(), navi_gl_orig)
+
+            # Verify valid ad-hoc CodeDirectory superblob on Vega Metal driver
+            self.assertEqual(struct.unpack_from(">I", vega_mtl_patched, 0x4000)[0], 0xFADE0CC0)
+            cd_off = 0x4000 + struct.unpack_from(">I", vega_mtl_patched, 0x4000 + 16)[0]
+            self.assertEqual(struct.unpack_from(">I", vega_mtl_patched, cd_off)[0], 0xFADE0C02)
+
+            # Full pass patches Navi and leaves Vega unchanged (idempotent)
+            helpers.amd_tahoe_selector_patch(src_root)
+            self.assertEqual(files["vega_mtl"].read_bytes(), vega_mtl_patched)
+            navi_mtl_patched = files["navi_mtl"].read_bytes()
+            self.assertEqual(navi_mtl_patched[0x1000 + 16:0x1000 + 21], bytes.fromhex("be06010000"))
+            self.assertEqual(navi_mtl_patched[0x2000 + 16:0x2000 + 21], bytes.fromhex("be03010000"))
+            self.assertEqual(files["navi_gl"].read_bytes()[0x1000 + 16:0x1000 + 21], bytes.fromhex("be03010000"))
+
+            # Second full pass is a no-op
+            helpers.amd_tahoe_selector_patch(src_root)
+            self.assertEqual(files["navi_mtl"].read_bytes(), navi_mtl_patched)
+
+            # Corrupted signature must raise loudly
+            files["vega_gl"].write_bytes(b"\x00" * 0x5000)
+            with self.assertRaises(Exception):
+                helpers.amd_tahoe_selector_patch(src_root, patch_vega=True, patch_navi=False)
+
+    def test_preflight_invokes_amd_tahoe_selector_patch_only_on_tahoe(self):
+        from opencore_legacy_patcher.sys_patch.patchsets.hardware.graphics import (
+            amd_legacy_gcn,
+            amd_navi,
+            amd_polaris,
+            amd_vega,
+        )
+
+        # All four AMD patchsets use Monterey 12.5 VADriver2 on Tahoe to match 12.5-23.4 kexts
+        c = _make_constants_for_host()
+        c.computer.cpu = types.SimpleNamespace(leafs=["SSE4.2"])
+        for cls in (amd_vega.AMDVega, amd_navi.AMDNavi, amd_polaris.AMDPolaris, amd_legacy_gcn.AMDLegacyGCN):
+            patches = cls(os_data.os_data.tahoe.value, 7, "25G342", c).patches()
+            va_ver = next(
+                v[PatchType.OVERWRITE_SYSTEM_VOLUME]["/System/Library/Extensions"]["AMDRadeonVADriver2.bundle"]
+                for k, v in patches.items()
+                if PatchType.OVERWRITE_SYSTEM_VOLUME in v
+                and "/System/Library/Extensions" in v[PatchType.OVERWRITE_SYSTEM_VOLUME]
+                and "AMDRadeonVADriver2.bundle" in v[PatchType.OVERWRITE_SYSTEM_VOLUME]["/System/Library/Extensions"]
+            )
+            self.assertEqual(va_ver, "12.5", f"{cls.__name__} selected {va_ver} instead of 12.5")
+
+        # Verify _preflight_checks gating on Tahoe vs Sequoia
+        for xnu_major, os_ver, build, patch_name, expected_calls in (
+            (os_data.os_data.tahoe.value, "26.7.3", "25G342", "AMD Vega", [mock.call("/tmp/src", patch_vega=True, patch_navi=False)]),
+            (os_data.os_data.tahoe.value, "26.7.3", "25G342", "AMD Navi", [mock.call("/tmp/src", patch_vega=False, patch_navi=True)]),
+            (os_data.os_data.sequoia.value, "15.0", "24A000", "AMD Vega", []),
+        ):
+            host_c = _make_constants_for_host()
+            host_c.detected_os = xnu_major
+            host_c.detected_os_version = os_ver
+            host_c.detected_os_build = build
+            with (
+                mock.patch("opencore_legacy_patcher.sys_patch.sys_patch.utilities.check_if_root_is_apfs_snapshot", return_value=False),
+                _mock_root_volume_mount(),
+                mock.patch("opencore_legacy_patcher.sys_patch.sys_patch.kernelcache.KernelCacheSupport"),
+                mock.patch.object(sys_patch.PatchSysVolume, "_clean_skylight_plugins"),
+                mock.patch.object(sys_patch.PatchSysVolume, "_delete_nonmetal_enforcement"),
+                mock.patch.object(sys_patch.PatchSysVolume, "_delete_nonmetal_defaults"),
+                mock.patch.object(sys_patch.PatchSysVolume, "_merge_kdk_with_root"),
+                mock.patch("opencore_legacy_patcher.sys_patch.sys_patch.sys_patch_helpers.SysPatchHelpers.amd_tahoe_selector_patch") as patch_mock,
+            ):
+                psv = sys_patch.PatchSysVolume(
+                    "MacPro5,1",
+                    host_c,
+                    hardware_details={
+                        HardwarePatchsetSettings.KERNEL_DEBUG_KIT_REQUIRED: False,
+                        HardwarePatchsetSettings.METALLIB_SUPPORT_PKG_REQUIRED: False,
+                    },
+                )
+                psv._preflight_checks({patch_name: {}}, "/tmp/src")
+                self.assertEqual(patch_mock.call_args_list, expected_calls)
+
+    def test_amd_vega_iosurface_patch_resigns_bundle_idempotent_and_guards(self):
+        import hashlib
+        import struct
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src_root = Path(tmp) / "Universal-Binaries"
+            kext_dir = src_root / "12.5-23.4/System/Library/Extensions/AMDRadeonX5000.kext"
+            kext_bin = kext_dir / "Contents/MacOS/AMDRadeonX5000"
+            self._write_synthetic_macho(kext_bin, [(0x1000, self._VEGA_KEXT_IOSURF_ORIG)])
+
+            info_plist = kext_dir / "Contents/Info.plist"
+            info_plist.write_bytes(b"<plist><dict><key>CFBundleIdentifier</key></dict></plist>")
+            code_res = kext_dir / "Contents/_CodeSignature/CodeResources"
+            code_res.parent.mkdir(parents=True, exist_ok=True)
+            code_res.write_bytes(b"<plist><dict><key>rules</key><dict/></dict></plist>")
+
+            helpers = sys_patch_helpers.SysPatchHelpers(_make_constants_for_host())
+            orig_bytes = kext_bin.read_bytes()
+            helpers.amd_vega_iosurface_patch(src_root)
+
+            patched_bytes = kext_bin.read_bytes()
+            self.assertNotEqual(patched_bytes, orig_bytes)
+            # 0xa4 -> 0x80 inside cmpl $0x34323076, 0x80(%rax)
+            self.assertEqual(patched_bytes[0x1000 + 18], 0x80)
+
+            # Verify special slots -3 (CodeResources), -2 (Requirements=0), -1 (Info.plist)
+            cd_off = 0x4000 + struct.unpack_from(">I", patched_bytes, 0x4000 + 16)[0]
+            magic, _, _, _, hash_offset, _, n_special_slots, *_ = struct.unpack_from(">8I", patched_bytes, cd_off)
+            self.assertEqual(magic, 0xFADE0C02)
+            self.assertEqual(n_special_slots, 3)
+            slot_base = cd_off + hash_offset - 3 * 32
+            self.assertEqual(patched_bytes[slot_base:slot_base + 32], hashlib.sha256(code_res.read_bytes()).digest())
+            self.assertEqual(patched_bytes[slot_base + 32:slot_base + 64], bytes(32))
+            self.assertEqual(patched_bytes[slot_base + 64:slot_base + 96], hashlib.sha256(info_plist.read_bytes()).digest())
+
+            # Second invocation is byte-for-byte identical
+            helpers.amd_vega_iosurface_patch(src_root)
+            self.assertEqual(kext_bin.read_bytes(), patched_bytes)
+
+            # Corrupted binary must raise loudly
+            kext_bin.write_bytes(b"\x00" * 0x5000)
+            with self.assertRaises(Exception):
+                helpers.amd_vega_iosurface_patch(src_root)
+
+    def test_preflight_invokes_amd_vega_iosurface_patch_only_for_23_4_kext(self):
+        cases = (
+            (
+                {
+                    "AMD Vega": {
+                        PatchType.OVERWRITE_SYSTEM_VOLUME: {
+                            "/System/Library/Extensions": {"AMDRadeonX5000.kext": "12.5-23.4"},
+                        },
+                    },
+                },
+                True,
+            ),
+            (
+                {
+                    "AMD Vega": {
+                        PatchType.OVERWRITE_SYSTEM_VOLUME: {
+                            "/System/Library/Extensions": {"AMDRadeonX5000.kext": "12.5-23"},
+                        },
+                    },
+                },
+                False,
+            ),
+            (
+                {
+                    "AMD Vega": {
+                        PatchType.OVERWRITE_SYSTEM_VOLUME: {
+                            "/System/Library/Extensions": {"AMDRadeonX5000.kext": "12.5"},
+                        },
+                    },
+                },
+                False,
+            ),
+            (
+                {
+                    "AMD Navi": {
+                        PatchType.OVERWRITE_SYSTEM_VOLUME: {
+                            "/System/Library/Extensions": {"AMDRadeonX6000.kext": "12.5-23.4"},
+                        },
+                    },
+                },
+                False,
+            ),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            src_root = Path(tmp) / "Universal-Binaries"
+            for ver in ("12.5-23.4", "12.5-23", "12.5"):
+                (src_root / f"{ver}/System/Library/Extensions/AMDRadeonX5000.kext").mkdir(parents=True, exist_ok=True)
+            (src_root / "12.5-23.4/System/Library/Extensions/AMDRadeonX6000.kext").mkdir(parents=True, exist_ok=True)
+
+            for patchset, expect_called in cases:
+                host_c = _make_constants_for_host()
+                host_c.detected_os = os_data.os_data.sequoia.value
+                host_c.detected_os_version = "15.0"
+                host_c.detected_os_build = "24A000"
+                with (
+                    self.subTest(patchset=list(patchset.keys())[0]),
+                    mock.patch("opencore_legacy_patcher.sys_patch.sys_patch.utilities.check_if_root_is_apfs_snapshot", return_value=False),
+                    _mock_root_volume_mount(),
+                    mock.patch("opencore_legacy_patcher.sys_patch.sys_patch.kernelcache.KernelCacheSupport"),
+                    mock.patch.object(sys_patch.PatchSysVolume, "_clean_skylight_plugins"),
+                    mock.patch.object(sys_patch.PatchSysVolume, "_delete_nonmetal_enforcement"),
+                    mock.patch.object(sys_patch.PatchSysVolume, "_delete_nonmetal_defaults"),
+                    mock.patch.object(sys_patch.PatchSysVolume, "_merge_kdk_with_root"),
+                    mock.patch("opencore_legacy_patcher.sys_patch.sys_patch.sys_patch_helpers.SysPatchHelpers.amd_vega_iosurface_patch") as vega_mock,
+                ):
+                    psv = sys_patch.PatchSysVolume(
+                        "MacPro5,1",
+                        host_c,
+                        hardware_details={
+                            HardwarePatchsetSettings.KERNEL_DEBUG_KIT_REQUIRED: False,
+                            HardwarePatchsetSettings.METALLIB_SUPPORT_PKG_REQUIRED: False,
+                        },
+                    )
+                    psv._preflight_checks(patchset, str(src_root))
+                    expected_calls = [mock.call(str(src_root))] if expect_called else []
+                    self.assertEqual(vega_mock.call_args_list, expected_calls)
+
+    def test_execute_patchset_window_server_caching_gating(self):
+        import copy
+
+        cases = (
+            ("legacy_gcn", {"AMD Legacy GCN": {}}, True),
+            ("vega", {"AMD Vega": {}}, True),
+            ("navi", {"AMD Navi": {}}, True),
+            (
+                "polaris_metal",
+                {
+                    "AMD Polaris": {
+                        PatchType.OVERWRITE_SYSTEM_VOLUME: {
+                            "/System/Library/Extensions": {"AMDMTLBronzeDriver.bundle": "12.5-25"},
+                        },
+                    },
+                },
+                True,
+            ),
+            (
+                "polaris_fb_only",
+                {
+                    "AMD Polaris": {
+                        PatchType.OVERWRITE_SYSTEM_VOLUME: {
+                            "/System/Library/Extensions": {"AMD9500Controller.kext": "13.5.2"},
+                        },
+                    },
+                },
+                False,
+            ),
+        )
+        for label, patchset, expect_disabled in cases:
+            host_c = _make_constants_for_host()
+            host_c.detected_os = os_data.os_data.tahoe.value
+            host_c.detected_os_version = "26.7.3"
+            host_c.detected_os_build = "25G342"
+            with (
+                self.subTest(label=label),
+                mock.patch("opencore_legacy_patcher.sys_patch.sys_patch.utilities.check_if_root_is_apfs_snapshot", return_value=False),
+                _mock_root_volume_mount(),
+                mock.patch("opencore_legacy_patcher.sys_patch.sys_patch.kernelcache.KernelCacheSupport") as kc_mock,
+                mock.patch("opencore_legacy_patcher.sys_patch.sys_patch.install_new_file"),
+                mock.patch.object(sys_patch.PatchSysVolume, "_preflight_checks", side_effect=lambda p, _s: p),
+                mock.patch.object(sys_patch.PatchSysVolume, "_resolve_metallib_support_pkg", return_value="/tmp/metallib"),
+                mock.patch.object(sys_patch.PatchSysVolume, "_write_patchset"),
+                mock.patch("opencore_legacy_patcher.sys_patch.sys_patch.sys_patch_helpers.SysPatchHelpers.disable_window_server_caching") as ws_mock,
+            ):
+                kc_mock.return_value.add_auxkc_support.side_effect = lambda _f, _s, _i, dest: dest
+                psv = sys_patch.PatchSysVolume(
+                    "MacPro5,1",
+                    host_c,
+                    hardware_details={
+                        HardwarePatchsetSettings.KERNEL_DEBUG_KIT_REQUIRED: False,
+                        HardwarePatchsetSettings.METALLIB_SUPPORT_PKG_REQUIRED: False,
+                    },
+                )
+                psv._execute_patchset(copy.deepcopy(patchset))
+                self.assertEqual(ws_mock.called, expect_disabled)
+
+
+class Metal3802AndKeplerPatchsetTests(unittest.TestCase):
+    @staticmethod
+    def _legacy_mbp113_manifest(oclp_version: str = "v2.5.1") -> dict:
+        return {
+            "OpenCore Legacy Patcher": oclp_version,
+            "PatcherSupportPkg": "v1.9.7",
+            "Metal 3802 Common": {
+                PatchType.MERGE_SYSTEM_VOLUME.value: {
+                    "/System/Library/Frameworks": {"Metal.framework": "12.5-3802-23"},
+                    "/System/Library/PrivateFrameworks": {
+                        "GPUCompiler.framework": "12.7.6-3802",
+                        "MTLCompiler.framework": "12.7.6-3802",
+                    },
+                },
+                PatchType.OVERWRITE_SYSTEM_VOLUME.value: {
+                    "/System/Library/Sandbox/Profiles": {"com.apple.mtlcompilerservice.sb": "12.5-3802"},
+                },
+            },
+            "Metal 3802 Common Extended": {
+                PatchType.MERGE_SYSTEM_VOLUME.value: {
+                    "/System/Library/Frameworks": {
+                        "CoreImage.framework": "14.0 Beta 3",
+                        "Metal.framework": "13.2.1-23",
+                    },
+                },
+            },
+        }
+
+    @staticmethod
+    def _slimmed_3802_manifest(oclp_version: str = "v3.0.0-rc.5-patchcraft") -> dict:
+        return {
+            "OpenCore Legacy Patcher": oclp_version,
+            "PatcherSupportPkg": "v2.0.9",
+            "Metal 3802 Common": {
+                PatchType.OVERWRITE_SYSTEM_VOLUME.value: {
+                    "/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices": {
+                        "MTLCompilerService.xpc": "14.8.9-3802",
+                    },
+                },
+                PatchType.MERGE_SYSTEM_VOLUME.value: {
+                    "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions": {"3802": "12.7.6"},
+                    "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions": {"3802": "12.7.6"},
+                    "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries": {
+                        "libMTLCompilerRestore.dylib": "14.8.9-3802",
+                    },
+                },
+            },
+        }
+
+    def test_parse_oclp_release_version_handles_prerelease_and_fork_tags(self):
+        import packaging.version
+        from opencore_legacy_patcher.sys_patch.patchsets.base import BasePatchset
+
+        cases = (
+            ("v2.4.0", "2.4.0"),
+            ("v2.5.0", "2.5.0"),
+            ("v2.5.1", "2.5.1"),
+            ("v3.0.0", "3.0.0"),
+            ("v3.0.0n", "3.0.0"),
+            ("v3.0.0-rc.5", "3.0.0"),
+            ("v3.0.0-rc.5-patchcraft", "3.0.0"),
+            (None, None),
+            ("custom-dev-build", None),
+        )
+        for raw, expected in cases:
+            parsed = BasePatchset.parse_oclp_release_version(raw)
+            if expected is None:
+                self.assertIsNone(parsed, msg=raw)
+            else:
+                self.assertEqual(parsed, packaging.version.Version(expected), msg=raw)
+
+    def test_metal_3802_hardware_classes_wire_requires_unpatch(self):
+        from opencore_legacy_patcher.sys_patch.patchsets.hardware.graphics import (
+            intel_haswell,
+            intel_ivy_bridge,
+            nvidia_kepler,
+        )
+
+        host_c = _make_constants_for_host()
+        host_c.detected_os = os_data.os_data.sonoma.value
+        host_c.detected_os_version = "14.8.7"
+        host_c.detected_os_build = "23J520"
+
+        classes = (
+            intel_ivy_bridge.IntelIvyBridge,
+            intel_haswell.IntelHaswell,
+            nvidia_kepler.NvidiaKepler,
+        )
+        legacy_251 = self._legacy_mbp113_manifest("v2.5.1")
+        legacy_300_pre_slim = self._legacy_mbp113_manifest("v3.0.0-rc.4-patchcraft")
+        slimmed = self._slimmed_3802_manifest("v3.0.0-rc.5-patchcraft")
+
+        for cls in classes:
+            for xnu_major in (
+                os_data.os_data.ventura.value,
+                os_data.os_data.sonoma.value,
+                os_data.os_data.sequoia.value,
+                os_data.os_data.tahoe.value,
+            ):
+                hw = cls(xnu_major, 0, "23J520", host_c)
+                self.assertTrue(hw.requires_unpatch(legacy_251), msg=f"{cls.__name__} {xnu_major} v2.5.1")
+                self.assertTrue(hw.requires_unpatch(legacy_300_pre_slim), msg=f"{cls.__name__} {xnu_major} pre-slim")
+                self.assertFalse(hw.requires_unpatch(slimmed), msg=f"{cls.__name__} {xnu_major} slimmed")
+                self.assertFalse(hw.requires_unpatch({}), msg=f"{cls.__name__} {xnu_major} empty")
+
+            hw_monterey = cls(os_data.os_data.monterey.value, 6, "21G115", host_c)
+            self.assertFalse(hw_monterey.requires_unpatch(legacy_251), msg=f"{cls.__name__} monterey")
+
+    def test_detect_mbp113_sonoma_blocks_repatching_on_legacy_3802_and_includes_sandbox_profile(self):
+        igpu = device_probe.Intel(0x8086, 0x0D26, class_code=0x030000, name="IGPU")
+        dgpu = device_probe.NVIDIA(0x10DE, 0x0FE9, class_code=0x030000, name="GFX0")
+        wifi = device_probe.Broadcom(0x14E4, 0x43A0, class_code=0x028000, name="ARPT")
+
+        for label, manifest, expected_repatch_blocked in (
+            ("legacy_250", self._legacy_mbp113_manifest("v2.5.0"), True),
+            ("legacy_251", self._legacy_mbp113_manifest("v2.5.1"), True),
+            ("slimmed_300_rc", self._slimmed_3802_manifest("v3.0.0-rc.5-patchcraft"), False),
+        ):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                sys_root = Path(tmp) / "TargetSys"
+                data_root = Path(tmp) / "TargetData"
+                data_root.mkdir(parents=True)
+                _write_plist(
+                    sys_root / "System/Library/CoreServices/SystemVersion.plist",
+                    {"ProductVersion": "14.8.7", "ProductBuildVersion": "23J520"},
+                )
+                _write_plist(
+                    sys_root / "System/Library/CoreServices/OpenCore-Legacy-Patcher.plist",
+                    manifest,
+                )
+
+                host_c = _make_constants_for_host("MacBookPro11,3", gpus=[igpu, dgpu])
+                host_c.detected_os = os_data.os_data.sonoma.value
+                host_c.detected_os_minor = 6
+                host_c.detected_os_build = "23J520"
+                host_c.detected_os_version = "14.8.7"
+                host_c.computer.wifi = wifi
+                host_c.computer.pcie_webcam = True
+
+                with (
+                    mock.patch("opencore_legacy_patcher.sys_patch.patchsets.detect.utilities.get_nvram", return_value=""),
+                    mock.patch("opencore_legacy_patcher.sys_patch.patchsets.detect.utilities.csr_decode", return_value=False),
+                    mock.patch("opencore_legacy_patcher.sys_patch.patchsets.detect.utilities.check_secure_boot_level", return_value=False),
+                    mock.patch("opencore_legacy_patcher.sys_patch.patchsets.detect.amfi_detect.AmfiConfigurationDetection.check_config", return_value=True),
+                    mock.patch("opencore_legacy_patcher.sys_patch.patchsets.detect.network_handler.NetworkUtilities.verify_network_connection", return_value=True),
+                ):
+                    det = HardwarePatchsetDetection(
+                        host_c,
+                        xnu_major=os_data.os_data.sonoma.value,
+                        xnu_minor=6,
+                        os_build="23J520",
+                        os_version="14.8.7",
+                        target_root=sys_root,
+                        target_data=data_root,
+                    )
+                self.assertEqual(
+                    det.device_properties[HardwarePatchsetValidation.REPATCHING_NOT_SUPPORTED],
+                    expected_repatch_blocked,
+                )
+                sandbox_profiles = det.patches["Nvidia Kepler"][PatchType.OVERWRITE_SYSTEM_VOLUME].get(
+                    "/System/Library/Sandbox/Profiles",
+                    {},
+                )
+                self.assertEqual(sandbox_profiles.get("nsattributedstringagent.sb"), "26.0-25G229")
+
+    def test_kepler_sandbox_profile_gated_to_sonoma_plus(self):
+        from opencore_legacy_patcher.sys_patch.patchsets.hardware.graphics import nvidia_kepler
+
+        dgpu = device_probe.NVIDIA(0x10DE, 0x0FE9, class_code=0x030000, name="GFX0")
+        for xnu_major, xnu_minor, expect_sandbox in (
+            (os_data.os_data.monterey.value, 6, False),
+            (os_data.os_data.ventura.value, 7, False),
+            (os_data.os_data.sonoma.value, 6, True),
+            (os_data.os_data.sequoia.value, 5, True),
+            (os_data.os_data.tahoe.value, 7, True),
+        ):
+            host_c = _make_constants_for_host("MacBookPro11,3", gpus=[dgpu])
+            host_c.detected_os = xnu_major
+            hw = nvidia_kepler.NvidiaKepler(xnu_major, xnu_minor, "23J520", host_c)
+            ow = hw.patches()["Nvidia Kepler"][PatchType.OVERWRITE_SYSTEM_VOLUME]
+            if expect_sandbox:
+                self.assertIn("/System/Library/Sandbox/Profiles", ow, msg=xnu_major)
+                self.assertEqual(ow["/System/Library/Sandbox/Profiles"]["nsattributedstringagent.sb"], "26.0-25G229")
+            else:
+                self.assertNotIn("/System/Library/Sandbox/Profiles", ow, msg=xnu_major)
+
+    def test_wireless_requires_unpatch_handles_prerelease_and_versions(self):
+        from opencore_legacy_patcher.sys_patch.patchsets.hardware.networking import (
+            legacy_wireless,
+            modern_wireless,
+        )
+
+        host_c = _make_constants_for_host()
+        for cls in (modern_wireless.ModernWireless, legacy_wireless.LegacyWireless):
+            hw = cls(os_data.os_data.sonoma.value, 6, "23J520", host_c)
+            self.assertTrue(hw.requires_unpatch({"OpenCore Legacy Patcher": "v2.4.0"}))
+            self.assertTrue(hw.requires_unpatch({"OpenCore Legacy Patcher": "v2.4.1"}))
+            self.assertFalse(hw.requires_unpatch({"OpenCore Legacy Patcher": "v2.5.0"}))
+            self.assertFalse(hw.requires_unpatch({"OpenCore Legacy Patcher": "v2.5.1"}))
+            self.assertFalse(hw.requires_unpatch({"OpenCore Legacy Patcher": "v3.0.0-rc.5-patchcraft"}))
+            self.assertFalse(hw.requires_unpatch({}))
+
+        mw_sonoma = modern_wireless.ModernWireless(os_data.os_data.sonoma.value, 6, "23J520", host_c)
+        self.assertTrue(mw_sonoma.requires_unpatch({"OpenCore Legacy Patcher": "custom-dev-build", "Modern Wireless": {}}))
+        self.assertFalse(mw_sonoma.requires_unpatch({"OpenCore Legacy Patcher": "v2.5.1", "Modern Wireless Extended": {}}))
+
+        mw_sequoia = modern_wireless.ModernWireless(os_data.os_data.sequoia.value, 7, "24G200", host_c)
+        self.assertTrue(mw_sequoia.requires_unpatch({"OpenCore Legacy Patcher": "custom-dev-build", "Modern Wireless": {}}))
+        self.assertTrue(mw_sequoia.requires_unpatch({"OpenCore Legacy Patcher": "v2.5.1", "Modern Wireless Extended": {}}))
+        self.assertFalse(mw_sequoia.requires_unpatch({"OpenCore Legacy Patcher": "v2.5.1", "Modern Wireless Common": {}}))
+
+        mw_ventura = modern_wireless.ModernWireless(os_data.os_data.ventura.value, 7, "22H000", host_c)
+        self.assertFalse(mw_ventura.requires_unpatch({"OpenCore Legacy Patcher": "v2.4.1", "Modern Wireless": {}}))
+
+        lw_big_sur = legacy_wireless.LegacyWireless(os_data.os_data.big_sur.value, 7, "20G000", host_c)
+        self.assertFalse(lw_big_sur.requires_unpatch({"OpenCore Legacy Patcher": "v2.4.1", "Legacy Wireless": {}}))
+
+    def test_sys_patch_display_checks_patchset_keys_for_new_patches_needed(self):
+        install_wx_stubs_if_needed()
+        from opencore_legacy_patcher.wx_gui import gui_sys_patch_display
+
+        with tempfile.TemporaryDirectory() as tmp:
+            plist_path = Path(tmp) / "OpenCore-Legacy-Patcher.plist"
+            _write_plist(
+                plist_path,
+                {
+                    "OpenCore Legacy Patcher": "v3.0.0",
+                    "Commit URL": "https://github.com/cook0001/OpenCore-Legacy-Patcher/commit/abc",
+                    "Modern Wireless Common": {"Placeholder": True},
+                },
+            )
+
+            c = _make_constants_for_host("MacBookPro14,1")
+            c.commit_info = ("release", "2026-12-01", "https://github.com/cook0001/OpenCore-Legacy-Patcher/commit/abc")
+            c.computer.oclp_sys_url = c.commit_info[2]
+
+            panel = gui_sys_patch_display.SysPatchDisplayPanel.__new__(gui_sys_patch_display.SysPatchDisplayPanel)
+            panel.constants = c
+
+            device_props = {
+                "Networking: Modern Wireless": True,
+                HardwarePatchsetValidation.REPATCHING_NOT_SUPPORTED: False,
+            }
+
+            with mock.patch("opencore_legacy_patcher.wx_gui.gui_sys_patch_display.Path", return_value=plist_path):
+                self.assertFalse(panel._check_if_new_patches_needed(device_props, {"Modern Wireless Common": {}}))
+                self.assertTrue(panel._check_if_new_patches_needed(device_props, {"Modern Wireless Common": {}, "Modern Wireless Extended": {}}))
+                self.assertTrue(
+                    panel._check_if_new_patches_needed(
+                        {
+                            "Networking: Modern Wireless": True,
+                            HardwarePatchsetValidation.REPATCHING_NOT_SUPPORTED: True,
+                        },
+                        {"Modern Wireless Common": {}},
+                    )
+                )
+
+    def test_execute_patchset_clears_graphics_caches_for_metal_3802(self):
+        host_c = _make_constants_for_host()
+        host_c.detected_os = os_data.os_data.sonoma.value
+        host_c.detected_os_version = "14.8.7"
+        host_c.detected_os_build = "23J520"
+        with (
+            mock.patch("opencore_legacy_patcher.sys_patch.sys_patch.utilities.check_if_root_is_apfs_snapshot", return_value=False),
+            _mock_root_volume_mount(),
+            mock.patch("opencore_legacy_patcher.sys_patch.sys_patch.kernelcache.KernelCacheSupport"),
+            mock.patch("opencore_legacy_patcher.sys_patch.sys_patch.install_new_file"),
+            mock.patch.object(sys_patch.PatchSysVolume, "_preflight_checks", side_effect=lambda p, _s: p),
+            mock.patch.object(sys_patch.PatchSysVolume, "_write_patchset"),
+            mock.patch("opencore_legacy_patcher.sys_patch.sys_patch.sys_patch_helpers.SysPatchHelpers.clear_graphics_caches") as cache_mock,
+        ):
+            psv = sys_patch.PatchSysVolume(
+                "MacBookPro11,3",
+                host_c,
+                hardware_details={
+                    HardwarePatchsetSettings.KERNEL_DEBUG_KIT_REQUIRED: False,
+                    HardwarePatchsetSettings.METALLIB_SUPPORT_PKG_REQUIRED: False,
+                },
+            )
+            psv._execute_patchset({"Metal 3802 Common": {}})
+            self.assertEqual(cache_mock.call_count, 1)
+
+    def test_clean_auxiliary_kc_logs_failed_stale_kext_relocation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data_root = Path(tmp) / "TargetData"
+            stale_kext = data_root / "Library/Extensions/AppleMobileDevice.kext"
+            stale_kext.mkdir(parents=True)
+            old_ts = 1553000000  # 2019-03-19
+            os.utime(stale_kext, (old_ts, old_ts))
+
+            kc = KernelCacheSupport(
+                mount_location_data=str(data_root),
+                detected_os=os_data.os_data.sonoma.value,
+                skip_root_kmutil_requirement=True,
+                mount_location=str(Path(tmp) / "TargetSys"),
+            )
+            fail_proc = subprocess.CompletedProcess(["/bin/mv"], 1, b"Operation not permitted\n")
+            with (
+                mock.patch(
+                    "opencore_legacy_patcher.sys_patch.kernelcache.kernel_collection.support.subprocess_wrapper.run_as_root",
+                    return_value=fail_proc,
+                ),
+                mock.patch(
+                    "opencore_legacy_patcher.sys_patch.kernelcache.kernel_collection.support.subprocess_wrapper.log",
+                ) as log_mock,
+                self.assertLogs(level="INFO") as cm,
+            ):
+                kc.clean_auxiliary_kc()
+
+            self.assertTrue(any("Failed to relocate AppleMobileDevice.kext" in line for line in cm.output))
+            log_mock.assert_called_once_with(fail_proc)
 
 
 if __name__ == "__main__":

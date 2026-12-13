@@ -2,6 +2,8 @@
 constants.py: Defines versioning, file paths and other settings for the patcher
 """
 
+import os
+import tempfile
 from pathlib   import Path
 from typing    import Optional
 from packaging import version
@@ -16,7 +18,7 @@ class Constants:
         self.patcher_version:                 str = "3.0.0"  # OpenCore-Legacy-Patcher
         self.ocpbp_version:                   str = "0.0.1"  # OpenCore Post-Boot Patcher
         self.patcher_support_pkg_version:     str = "2.0.9"  # PatcherSupportPkg
-        self.copyright_date:                  str = "Copyright © 2020-2026 Dortania and OpenCore Legacy Patcher contributors"
+        self.copyright_date:                  str = "Copyright © 2020-2026 Dortania and OpenCore Legacy Patcher contributors; Fork © 2026 Daniel Cook"
         self.patcher_name:                    str = "OpenCore Legacy Patcher"
 
         # URLs
@@ -27,6 +29,7 @@ class Constants:
         self.repo_slug:                       str = "cook0001/OpenCore-Legacy-Patcher"
         self.repo_link:                       str = f"https://github.com/{self.repo_slug}"
         self.repo_releases_api:               str = f"https://api.github.com/repos/{self.repo_slug}/releases/latest"
+        self.repo_releases_list_api:          str = f"https://api.github.com/repos/{self.repo_slug}/releases?per_page=10"
         self.repo_branches_api:               str = f"https://api.github.com/repos/{self.repo_slug}/branches"
         self.installer_pkg_url:               str = f"{self.repo_link}/releases/download/{self.patcher_version}/AutoPkg-Assets.pkg"
         self.installer_pkg_url_nightly:       str = f"https://nightly.link/{self.repo_slug}/workflows/build-app-wxpython/main/AutoPkg-Assets.pkg.zip"
@@ -143,6 +146,7 @@ class Constants:
         self.current_path:  Path = Path(__file__).parent.parent.resolve()
         self.original_path: Path = Path(__file__).parent.parent.resolve()
         self.payload_path:  Path = self.current_path / Path("payloads")
+        self._download_path_override: Optional[Path] = None
 
 
         # Patcher Settings
@@ -167,7 +171,7 @@ class Constants:
         self.unpack_thread                   = None  #  Determine if unpack thread finished (threading.Thread)
         self.update_stage:               int = 0  #     Determine update stage (see gui_support.py)
         self.log_filepath:              Path = None  #  Path to log file
-        self.thread_sleep_interval:    float = 0.01  #  Sleep interval between UI updates (seconds) - balance between UI responsiveness and CPU usage
+        self.thread_sleep_interval:    float = 0.05  #  Sleep interval between UI updates (seconds) - balance between UI responsiveness and CPU usage
 
         self.commit_info: tuple = (None, None, None)  # Commit info (Branch, Commit Date, Commit URL)
 
@@ -266,6 +270,10 @@ class Constants:
         self.target_vol:             Optional[str] = None
         self.offline_assets_dir:     Optional[Path] = None
         self._payload_local_binaries_root_path_override: Optional[Path] = None
+        self._payload_router = None
+        self.payload_mount_error:    str = ""
+        self._staging_path_override: Optional[Path] = None
+        self._staging_temp_dir = None
         self.ocpbp_volume_name:      str = "OCPBP"
         self.ocpbp_volume_mount:     Path = Path(f"/Volumes/{self.ocpbp_volume_name}")
         self.ocpbp_cli_mode:         bool = False
@@ -800,6 +808,10 @@ class Constants:
     def rsrrepair_userspace_path(self):
         return self.payload_path / Path("Tools/RSRRepair")
 
+    @property
+    def purge_pending_update_path(self):
+        return self.payload_path / Path("Tools/purgePendingUpdate")
+
     # Icons
     @property
     def icns_resource_path(self):
@@ -862,12 +874,40 @@ class Constants:
         return self.payload_path / Path("Icon/Resources.zip")
 
     @property
+    def download_path(self) -> Path:
+        if self._download_path_override is not None:
+            return self._download_path_override
+        return self.payload_path
+
+    @property
+    def staging_path(self) -> Path:
+        """
+        Writable local filesystem directory for large ephemeral downloads and staging,
+        kept outside the encrypted HFS+ payloads.dmg shadow overlay.
+        """
+        if self._staging_path_override is not None:
+            return self._staging_path_override
+        if self._download_path_override is not None:
+            return self._download_path_override
+        if self.current_path != self.original_path:
+            return self.current_path / "staging"
+        if self.current_path.exists() and os.access(self.current_path, os.W_OK):
+            return self.current_path / "staging"
+        if self._staging_temp_dir is None:
+            self._staging_temp_dir = tempfile.TemporaryDirectory(prefix="oclp-staging-")
+        return Path(self._staging_temp_dir.name)
+
+    @property
+    def install_assistant_path(self) -> Path:
+        return self.staging_path / "InstallAssistant.pkg"
+
+    @property
     def installer_pkg_path(self):
-        return self.payload_path / Path("AutoPkg-Assets.pkg")
+        return self.download_path / Path("AutoPkg-Assets.pkg")
 
     @property
     def installer_pkg_zip_path(self):
-        return self.payload_path / Path("AutoPkg-Assets.pkg.zip")
+        return self.download_path / Path("AutoPkg-Assets.pkg.zip")
 
     # Apple Payloads Paths
     @property
@@ -878,11 +918,11 @@ class Constants:
 
     @property
     def kdk_download_path(self):
-        return self.payload_path / Path("KDK.dmg")
+        return self.download_path / Path("KDK.dmg")
 
     @property
     def metallib_download_path(self):
-        return self.payload_path / Path("MetallibSupportPkg.pkg")
+        return self.download_path / Path("MetallibSupportPkg.pkg")
 
     @property
     def icons_path(self):

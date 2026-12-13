@@ -141,7 +141,7 @@ class SysPatchHelpers:
 
 
     @staticmethod
-    def _adhoc_resign_macho(data: bytearray, identifier: str) -> None:
+    def _adhoc_resign_macho(data: bytearray, identifier: str, bundle_root: Optional[Path] = None) -> None:
         """
         Rebuilds an embedded Mach-O 64-bit LC_CODE_SIGNATURE in place with an
         ad-hoc SHA-256 CodeDirectory, avoiding external codesign_allocate / CLT
@@ -150,12 +150,14 @@ class SysPatchHelpers:
         if len(data) < 32:
             raise Exception("Binary too small to be a 64-bit Mach-O")
 
-        magic, _, _, _, ncmds, _, _, _ = struct.unpack_from("<IIIIIIII", data, 0)
+        magic, _, _, filetype, ncmds, _, _, _ = struct.unpack_from("<IIIIIIII", data, 0)
         if magic != 0xFEEDFACF:
             raise Exception(f"Unsupported Mach-O magic: 0x{magic:x}")
 
         dataoff = 0
         datasize = 0
+        exec_seg_base = 0
+        exec_seg_limit = 0
         off = 32
         for _ in range(ncmds):
             if off + 8 > len(data):
@@ -163,20 +165,38 @@ class SysPatchHelpers:
             cmd, cmdsize = struct.unpack_from("<II", data, off)
             if cmdsize < 8 or off + cmdsize > len(data):
                 raise Exception(f"Invalid Mach-O load command size at offset 0x{off:x}")
-            if cmd == 0x1D:  # LC_CODE_SIGNATURE
+            if cmd == 0x19 and cmdsize >= 56:  # LC_SEGMENT_64
+                if data[off + 8:off + 24].split(b"\x00", 1)[0] == b"__TEXT":
+                    exec_seg_base, exec_seg_limit = struct.unpack_from("<QQ", data, off + 40)
+            elif cmd == 0x1D:  # LC_CODE_SIGNATURE
                 dataoff, datasize = struct.unpack_from("<II", data, off + 8)
-                break
             off += cmdsize
 
         if dataoff == 0 or datasize == 0 or dataoff + datasize > len(data):
             raise Exception("Failed to locate LC_CODE_SIGNATURE in Mach-O binary")
+
+        special_hashes = b""
+        n_special_slots = 0
+        if bundle_root is not None:
+            info_plist = bundle_root / "Contents/Info.plist"
+            code_resources = bundle_root / "Contents/_CodeSignature/CodeResources"
+            if info_plist.is_file() and code_resources.is_file():
+                # Special slots precede slot 0 in order -3 (CodeResources), -2 (Requirements), -1 (Info.plist)
+                special_hashes = (
+                    hashlib.sha256(code_resources.read_bytes()).digest()
+                    + bytes(32)
+                    + hashlib.sha256(info_plist.read_bytes()).digest()
+                )
+                n_special_slots = 3
+
+        exec_seg_flags = 0x1 if filetype == 0x2 else 0x0  # CS_EXECSEG_MAIN_BINARY for MH_EXECUTE
 
         page_size = 4096
         ident_bytes = identifier.encode("utf-8") + b"\x00"
         n_code_slots = (dataoff + page_size - 1) // page_size
         cd_fmt = ">9I4B4I4Q"
         cd_header_size = struct.calcsize(cd_fmt)
-        hash_offset = cd_header_size + len(ident_bytes)
+        hash_offset = cd_header_size + len(ident_bytes) + len(special_hashes)
         cd_length = hash_offset + n_code_slots * 32
         sb_header_size = 20  # CS_SuperBlob (12B) + 1 CS_BlobIndex (8B)
         sb_length = sb_header_size + cd_length
@@ -186,21 +206,24 @@ class SysPatchHelpers:
 
         cd_header = struct.pack(
             cd_fmt,
-            0xFADE0C02,      # CSMAGIC_CODEDIRECTORY
+            0xFADE0C02,       # CSMAGIC_CODEDIRECTORY
             cd_length,
-            0x20400,         # version
-            0x2,             # CS_ADHOC
+            0x20400,          # version
+            0x2,              # CS_ADHOC
             hash_offset,
-            cd_header_size,  # identOffset
-            0,               # nSpecialSlots
+            cd_header_size,   # identOffset
+            n_special_slots,  # nSpecialSlots
             n_code_slots,
-            dataoff,         # codeLimit
-            32,              # hashSize (SHA-256)
-            2,               # kSecCodeSignatureHashSHA256
-            0,               # platform
-            12,              # pageSize (log2(4096))
-            0, 0, 0, 0,      # spare2, scatterOffset, teamOffset, spare3
-            0, 0, 0, 0,      # codeLimit64, execSegBase, execSegLimit, execSegFlags
+            dataoff,          # codeLimit
+            32,               # hashSize (SHA-256)
+            2,                # kSecCodeSignatureHashSHA256
+            0,                # platform
+            12,               # pageSize (log2(4096))
+            0, 0, 0, 0,       # spare2, scatterOffset, teamOffset, spare3
+            0,                # codeLimit64
+            exec_seg_base,
+            exec_seg_limit,
+            exec_seg_flags,
         )
         view = memoryview(data)
         hashes = b"".join(
@@ -213,47 +236,309 @@ class SysPatchHelpers:
             struct.pack(">IIIII", 0xFADE0CC0, sb_length, 1, 0, sb_header_size),
             cd_header,
             ident_bytes,
+            special_hashes,
             hashes,
         ])
         data[dataoff:dataoff + datasize] = superblob.ljust(datasize, b"\x00")
 
 
-    def bdw_igc_half_promotion_patch(self, source_files_path: Union[str, Path]) -> None:
+    def bdw_igc_patch(self, source_files_path: Union[str, Path]) -> None:
         """
-        Fix IGC::HalfPromotion::visitCallInst intrinsic dispatch in 12.5 libigc.dylib.
+        Apply Broadwell (Gen8) compiler fixes to Monterey 12.5 libigc.dylib:
 
-        Stock Monterey 12.5 libigc.dylib tests Function::HasLLVMReservedName
-        (testb $0x20, 0x21(%rdi)) before branching to handleLLVMIntrinsic vs
-        handleGenIntrinsic. Because GenISA intrinsics are named "llvm.genx.GenISA.*",
-        HasLLVMReservedName is always set, making handleGenIntrinsic unreachable on
-        Broadwell (Gen8) and leaving f16 saturate/gradient/rsqrt intrinsics unpromoted.
-        Replacing the check with Function::IntID != 0 (cmpl $0x0, 0x24(%rdi)) restores
-        GenISA half promotion.
+        1. IGC::HalfPromotion::visitCallInst (0x1d40f0): replaces the broken
+           Function::HasLLVMReservedName test (testb $0x20, 0x21(%rdi)), which
+           prevented GenISA intrinsics ("llvm.genx.GenISA.*") from reaching
+           handleGenIntrinsic, with Function::IntID != 0 (cmpl $0x0, 0x24(%rdi)).
+
+        2. AIR::AirFunctionBuilder::CreateAirReadTexture / CreateAirWriteTexture:
+           Monterey 12.5 predates Metal 3.0 ushort (i16) texture coordinates and
+           passes i16 coords/array/face/sample/lod directly into Gen8 sample ld
+           and Typed Surface Read/Write messages (which have no 16-bit coord
+           encoding on Gen8, causing invalid MsgLen payloads, uninitialized M8
+           GRFs, and DC0/EU hangs in RenderBox/QuartzCore). Injects a Gen8-gated
+           (eRenderCoreFamily <= 0xb) helper in the __TEXT padding cave at 0x2800
+           that zero-extends scalar i16 and vector <N x i16> operands to i32.
+
+        3. vISA::GlobalRA::expandSpillStackcall (0x4E65F0):
+           Lowering live caller/callee-save spills across stack calls
+           (visible_function_table / custom_fn in RenderBox/IconRendering) emits
+           Gen9+ Split Send G4_sends (opcode 0x33) unconditionally without
+           checking _getGenxPlatform(). Gen8 executes 0x33 as illegal/no-op,
+           leaving stack-fill reads uninitialized and hanging PSD/EU units.
+           Gated on _getGenxPlatform() < 2 in __TEXT cave 0x29A0, lowers
+           stack-call saves to 1-GRF mov r127 + send r126 (mlen=2) via SR.
         """
         path = Path(source_files_path) / "12.5/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/MacOS/libigc.dylib"
         if not path.exists():
             logging.info(f"Error: Could not find {path}")
             raise Exception("Failed to find libigc.dylib, cannot patch!!!")
 
-        # Unique 46-byte window inside IGC::HalfPromotion::visitCallInst (0x1d40de..0x1d410c)
-        prefix = bytes.fromhex("488b7ee8807f1000755f4885ff745a4889f3")
-        suffix = bytes.fromhex("7416488b0380780801750d4c89f74889dee846000000eb3b")
-        original = prefix + bytes.fromhex("f6472120") + suffix  # testb $0x20, 0x21(%rdi)
-        patched = prefix + bytes.fromhex("837f2400") + suffix  # cmpl $0x0, 0x24(%rdi)
+        data = bytearray(path.read_bytes())
+        modified = False
+
+        # 1. IGC::HalfPromotion::visitCallInst (0x1d40de..0x1d410c)
+        hp_prefix = bytes.fromhex("488b7ee8807f1000755f4885ff745a4889f3")
+        hp_suffix = bytes.fromhex("7416488b0380780801750d4c89f74889dee846000000eb3b")
+        hp_orig = hp_prefix + bytes.fromhex("f6472120") + hp_suffix  # testb $0x20, 0x21(%rdi)
+        hp_patched = hp_prefix + bytes.fromhex("837f2400") + hp_suffix  # cmpl $0x0, 0x24(%rdi)
+
+        if hp_patched in data:
+            logging.info("- libigc.dylib HalfPromotion patch already applied")
+        else:
+            match_count = data.count(hp_orig)
+            if match_count != 1:
+                raise Exception(f"Unexpected IGC HalfPromotion::visitCallInst signature count ({match_count}) in {path}")
+            logging.info("- Patching 12.5 libigc.dylib IGC::HalfPromotion::visitCallInst for Broadwell")
+            offset = data.find(hp_orig)
+            data[offset:offset + len(hp_orig)] = hp_patched
+            modified = True
+
+        cave_patches = (
+            (
+                "Gen8 i16 texture coordinate",
+                "AirFunctionBuilder",
+                0x2800,
+                bytes.fromhex(
+                    "4889f04885f60f84a3000000488b4f20488b493083790c0b0f8f910000005548"
+                    "89e5415641554154534883ec204c8b67284889f34c8b2e4d8b7424184c89f7e8"
+                    "bcb5a1004939c50f850d0000004c89f7e8bbb5a100e92900000041807d08100f"
+                    "853b000000493945180f85310000004c89f7e899b5a1004889c7418b7520e8cd"
+                    "c7a10066c744241001014c89e74889de4889c24889e1e805f07600e903000000"
+                    "4889d84883c4205b415c415d415e5dc3554889e54c89ff488b7548e840ffffff"
+                    "488945484c89ff4889dee831ffffff4889c34c89ff488b7560e822ffffff4889"
+                    "4560498d4760488945585dc30f1f4000554889e54c89ff4c89c6e801ffffff49"
+                    "89c0498b7f28498b47605dc30f1f4000554889e54c89ff4889c6e8e1feffff48"
+                    "89455848895d785dc30f1f8000000000554889e54c89ff488b7530e8c0feffff"
+                    "488945304c89ff488b7550e8b0feffff488945504c89ff4889dee8a1feffff48"
+                    "89c34c89ff488b7520e892feffff48894520498b4508488b78e85dc30f1f4000"
+                    "554889e54c89ff4c89f6e871feffff4989c64d8b67280f2885a00000005dc3"
+                ),
+                (
+                    (0xA1DE00, bytes.fromhex("554889e5b8b00600")),                      # Type::getInt16Ty
+                    (0xA1DE10, bytes.fromhex("554889e5b8c80600")),                      # Type::getInt32Ty
+                    (0xA1F050, bytes.fromhex("554889e54157415641554154534883ec184189f6")),  # VectorType::get
+                    (0x7718A0, bytes.fromhex("554889e54157415641554154534883ec2848894dd0")),  # IRBuilder::CreateZExtOrTrunc
+                ),
+                (
+                    (0x0A3C69, bytes.fromhex("498d47604889442448"),       bytes.fromhex("e842ecf5ff0f1f4000")),        # Read: coord/face/array
+                    (0x0A3F96, bytes.fromhex("498b7f28498b4760"),         bytes.fromhex("e855e9f5ff0f1f00")),          # Read: ms sample
+                    (0x0A4054, bytes.fromhex("488944244848895c2468"),     bytes.fromhex("e8b7e8f5ff0f1f440000")),      # Read: lod
+                    (0x0A4B84, bytes.fromhex("498b4508488b78e8"),         bytes.fromhex("e8a7ddf5ff0f1f00")),          # Write: coord/face/array/sample
+                    (0x0A5534, bytes.fromhex("4d8b67280f28842490000000"), bytes.fromhex("e847d4f5ff0f1f8000000000")),  # Write: lod
+                ),
+            ),
+            (
+                "Gen8 stack-call spill lowering",
+                "GlobalRA::expandSpillStackcall",
+                0x29A0,
+                bytes.fromhex(
+                    "e8db4b580083f8020f8c893d4e00c7042408000000e96a3d4e00909090909090"
+                    "e8bb4b580083f8027c0d488b7c24384489fee9ba3f4e00488b7c24384489feba"
+                    "0100000031c9e8858046004989c4498bbd28020000be0a000000418b542450b9"
+                    "0a0000004531c041b9010000006a016a00e8daed3f004883c4104989c6498bbd"
+                    "2802000031f6488b442450488b5010b9010000004531c041b90100000068ff00"
+                    "00006a00e817ab50004883c410498bbd28020000be080000004889c2488b4c24"
+                    "7041b8000100004531c9e831ff3f004889442420488b7c2418488b742440488d"
+                    "542420e8b8f74100488b4424588b584881cb000100008b90b4000000488b88b8"
+                    "0000004531d24531db4885c97407448b114c8b5908498bbd2802000031f64c8b"
+                    "4424084c8b4c244841535241524156534154ba4a000000b908000000e8bf0d40"
+                    "004883c4304589fde9f83b4e00"
+                ),
+                (
+                    (0x587580, bytes.fromhex("554889e54883e4f8488d3de17b7e00ff")),                          # _getGenxPlatform
+                    (0x46AA70, bytes.fromhex("554889e541574156534883e4f04883ec104189f7")),                  # GlobalRA::createMsgDesc
+                    (0x4017F0, bytes.fromhex("554889e54157415641554154534883e4f04883ec3044894c241c4489")),  # IR_Builder::createSendMsgDesc
+                    (0x50D560, bytes.fromhex("554889e54157415641554154534883e4f04883ec3044894c240c4489")),  # IR_Builder::createDstRegRegion
+                    (0x4029A0, bytes.fromhex("554889e54883e4f04489c04989cb4989")),                          # IR_Builder::createMov
+                    (0x422240, bytes.fromhex("554889e54157415641554154534883e4f04883ec104989d7")),          # list::insert
+                    (0x4038A0, bytes.fromhex("554889e54157415641554154534883e4f04883ec104989fe")),          # IR_Builder::createInternalSendInst
+                ),
+                (
+                    (0x4E671D, bytes.fromhex("c7042408000000"),   bytes.fromhex("e97ec2b1ff6690")),    # Cap chunk size <= 2 owords (1 GRF)
+                    (0x4E6989, bytes.fromhex("488b7c24384489fe"), bytes.fromhex("e932c0b1ff0f1f00")),  # Emit mov r127 + send r126 (mlen=2)
+                ),
+            ),
+        )
+
+        for label, site_name, cave_offset, cave_bytes, target_checks, hooks in cave_patches:
+            already_applied = (
+                data[cave_offset:cave_offset + len(cave_bytes)] == cave_bytes
+                and all(data[off:off + len(pat)] == pat for off, _, pat in hooks)
+            )
+            if already_applied:
+                logging.info(f"- libigc.dylib {label} patch already applied")
+                continue
+
+            for off, expected in target_checks:
+                if data[off:off + len(expected)] != expected:
+                    raise Exception(f"Unexpected libigc.dylib target prologue at 0x{off:x} in {path}")
+            if data[cave_offset:cave_offset + len(cave_bytes)] != bytes(len(cave_bytes)):
+                raise Exception(f"Expected zeroed __TEXT cave at 0x{cave_offset:x} in {path}")
+            for off, orig, _ in hooks:
+                if data[off:off + len(orig)] != orig:
+                    raise Exception(f"Unexpected {site_name} bytes at 0x{off:x} in {path}")
+
+            logging.info(f"- Patching 12.5 libigc.dylib {label} for Broadwell")
+            data[cave_offset:cave_offset + len(cave_bytes)] = cave_bytes
+            for off, _, pat in hooks:
+                data[off:off + len(pat)] = pat
+            modified = True
+
+        if modified:
+            self._adhoc_resign_macho(data, "com.apple.libigc")
+            path.write_bytes(data)
+
+
+    def amd_tahoe_selector_patch(
+        self,
+        source_files_path: Union[str, Path],
+        patch_vega: bool = True,
+        patch_navi: bool = True,
+    ) -> None:
+        """
+        Restore Monterey 12.5 IOConnectCallMethod selectors in 12.5-25 AMD Vega and Navi
+        userspace drivers so they match 12.5-23.4 AMDRadeonX5000/X6000.kext (where
+        ForceLegacyMode remains at 0x102, getIOSurfaceInfo is 0x103, and
+        RsrcAndXorByteFlag is 0x106).
+        """
+        sel_0x102 = bytes.fromhex("be02010000")
+        sel_0x103 = bytes.fromhex("be03010000")
+        sel_0x105 = bytes.fromhex("be05010000")
+        sel_0x106 = bytes.fromhex("be06010000")
+
+        targets = (
+            (
+                patch_vega,
+                "12.5-25/System/Library/Extensions/AMDRadeonX5000MTLDriver.bundle/Contents/MacOS/AMDRadeonX5000MTLDriver",
+                "com.apple.AMDRadeonX5000MTLDriver",
+                (
+                    (
+                        "GFX9AMD_MtlTexture::initIOSurfaceWithDevice",
+                        bytes.fromhex("459048894424100f57c00f11042489df"),
+                        sel_0x102,
+                        sel_0x103,
+                        bytes.fromhex("b9010000004531c04531c9e893f526"),
+                    ),
+                    (
+                        "amdMtl_HWL_CompressionMgr_AcquireCondFlag",
+                        bytes.fromhex("100f57c00f11042441b90c00000089c7"),
+                        sel_0x105,
+                        sel_0x106,
+                        bytes.fromhex("31d231c9e884de2c00498b45006641"),
+                    ),
+                ),
+            ),
+            (
+                patch_vega,
+                "12.5-25/System/Library/Extensions/AMDRadeonX5000GLDriver.bundle/Contents/MacOS/AMDRadeonX5000GLDriver",
+                "com.apple.AMDRadeonX5000GLDriver",
+                (
+                    (
+                        "_glrAMD_GFX9_LoadSysTextureIOSurface",
+                        bytes.fromhex("24184c896424100f57c00f11042489c7"),
+                        sel_0x102,
+                        sel_0x103,
+                        bytes.fromhex("4c89eab9010000004531c04531c9e8"),
+                    ),
+                ),
+            ),
+            (
+                patch_navi,
+                "12.5-25/System/Library/Extensions/AMDRadeonX6000MTLDriver.bundle/Contents/MacOS/AMDRadeonX6000MTLDriver",
+                "com.apple.AMDRadeonX6000MTLDriver",
+                (
+                    (
+                        "GFXAAMD_MtlTexture::initIOSurfaceWithDevice",
+                        bytes.fromhex("459048894424100f57c00f11042489df"),
+                        sel_0x102,
+                        sel_0x103,
+                        bytes.fromhex("b9010000004531c04531c9e86d8926"),
+                    ),
+                    (
+                        "amdMtl_HWL_CompressionMgr_AcquireCondFlag",
+                        bytes.fromhex("100f57c00f11042441b90c00000089c7"),
+                        sel_0x105,
+                        sel_0x106,
+                        bytes.fromhex("31d231c9e8ac743a00498b45006641"),
+                    ),
+                ),
+            ),
+            (
+                patch_navi,
+                "12.5-25/System/Library/Extensions/AMDRadeonX6000GLDriver.bundle/Contents/MacOS/AMDRadeonX6000GLDriver",
+                "com.apple.AMDRadeonX6000GLDriver",
+                (
+                    (
+                        "_glrAMD_GFX10_LoadSysTextureIOSurface",
+                        bytes.fromhex("24184c896424100f57c00f11042489c7"),
+                        sel_0x102,
+                        sel_0x103,
+                        bytes.fromhex("4c89eab9010000004531c04531c9e8"),
+                    ),
+                ),
+            ),
+        )
+
+        root = Path(source_files_path)
+        for enabled, rel_path, identifier, sites in targets:
+            if not enabled:
+                continue
+            path = root / rel_path
+            if not path.exists():
+                logging.info(f"Error: Could not find {path}")
+                raise Exception(f"Failed to find {path.name}, cannot patch!!!")
+
+            data = bytearray(path.read_bytes())
+            modified = False
+            for site_name, prefix, broken, fixed, suffix in sites:
+                orig = prefix + broken + suffix
+                patched = prefix + fixed + suffix
+                if patched in data:
+                    logging.info(f"- {path.name} {site_name} selector patch already applied")
+                else:
+                    match_count = data.count(orig)
+                    if match_count != 1:
+                        raise Exception(f"Unexpected {site_name} signature count ({match_count}) in {path}")
+                    logging.info(f"- Patching {path.name} {site_name} selector for 12.5-23.4 kext compatibility")
+                    offset = data.find(orig)
+                    data[offset:offset + len(orig)] = patched
+                    modified = True
+
+            if modified:
+                self._adhoc_resign_macho(data, identifier, bundle_root=path.parents[2])
+                path.write_bytes(data)
+
+
+    def amd_vega_iosurface_patch(self, source_files_path: Union[str, Path]) -> None:
+        """
+        Fix the missed Monterey IOSurface::getPixelFormat() offset (0xa4 -> 0x80)
+        in 12.5-23.4 AMDRadeonX5000.kext AMDRadeonX5000_AMDGFX9Resource::initIOSurfacePlane
+        for macOS 14.4+ IOSurface layout compatibility.
+        """
+        path = Path(source_files_path) / "12.5-23.4/System/Library/Extensions/AMDRadeonX5000.kext/Contents/MacOS/AMDRadeonX5000"
+        if not path.exists():
+            logging.info(f"Error: Could not find {path}")
+            raise Exception(f"Failed to find {path.name}, cannot patch!!!")
 
         data = bytearray(path.read_bytes())
+        prefix = bytes.fromhex("0000027522498b86e0000000488b4010")
+        suffix = bytes.fromhex("750b498186c8000000000400005b415e")
+        orig = prefix + bytes.fromhex("81b8a400000076303234") + suffix
+        patched = prefix + bytes.fromhex("81b88000000076303234") + suffix
+
         if patched in data:
-            logging.info("- libigc.dylib HalfPromotion patch already applied")
+            logging.info("- AMDRadeonX5000 initIOSurfacePlane IOSurface offset patch already applied")
             return
 
-        match_count = data.count(original)
+        match_count = data.count(orig)
         if match_count != 1:
-            raise Exception(f"Unexpected IGC HalfPromotion::visitCallInst signature count ({match_count}) in {path}")
+            raise Exception(f"Unexpected AMDRadeonX5000 initIOSurfacePlane signature count ({match_count}) in {path}")
 
-        logging.info("- Patching 12.5 libigc.dylib IGC::HalfPromotion::visitCallInst for Broadwell")
-        offset = data.find(original)
-        data[offset:offset + len(original)] = patched
-        self._adhoc_resign_macho(data, "com.apple.libigc")
+        logging.info("- Patching 12.5-23.4 AMDRadeonX5000 initIOSurfacePlane IOSurface offset for 14.4+ compatibility")
+        offset = data.find(orig)
+        data[offset:offset + len(orig)] = patched
+        self._adhoc_resign_macho(data, "com.apple.kext.AMDRadeonX5000", bundle_root=path.parents[2])
         path.write_bytes(data)
 
 
@@ -367,6 +652,59 @@ class SysPatchHelpers:
         # Reference:
         #   To reverse write lock:
         #   'chflags nouchg /private/var/folders/*/*/*/WindowServer'
+
+
+    def clear_graphics_caches(
+        self,
+        target_data_mount: Optional[Union[str, Path]] = None,
+    ) -> None:
+        """
+        Purge stale Metal shader and icon caches on the Data volume after patching
+        Broadwell libigc.dylib or Metal 3802 drivers/shims.
+
+        Legacy MTLDriver UUIDs and Metal compiler caches on the Data volume are not
+        invalidated by APFS snapshot reversion or user-space shim updates alone.
+        """
+        data_root = (
+            Path(target_data_mount)
+            if (target_data_mount and str(target_data_mount) not in ("", "/"))
+            else Path("/")
+        )
+        logging.info("- Clearing Metal shader and icon caches")
+
+        var_folders = data_root / "private/var/folders"
+        if var_folders.is_dir():
+            subprocess_wrapper.run_as_root(
+                [
+                    "/usr/bin/find",
+                    str(var_folders),
+                    "-mindepth", "4",
+                    "-maxdepth", "6",
+                    "-path", f"{var_folders}/*/*/C/*",
+                    "(",
+                    "-name", "com.apple.metal",
+                    "-o", "-name", "com.apple.metalfe",
+                    "-o", "-name", "com.apple.WindowServer",
+                    "-o", "-name", "com.apple.dock.iconcache",
+                    "-o", "-name", "com.apple.iconservices",
+                    "-o", "-name", "com.apple.iconservicesagent",
+                    ")",
+                    "-prune",
+                    "-exec", "/bin/rm", "-rf", "{}", "+",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+
+        iconservices_store = data_root / "Library/Caches/com.apple.iconservices.store"
+        if iconservices_store.exists():
+            subprocess_wrapper.run_as_root(
+                ["/bin/rm", "-rf", str(iconservices_store)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+
+    clear_broadwell_graphics_caches = clear_graphics_caches
 
 
     def install_rsr_repair_binary(
