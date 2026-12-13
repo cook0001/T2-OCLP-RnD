@@ -13,7 +13,7 @@ T2_DROPPED_WIFI_VERIFIED_MODELS: dict[str, tuple[str, str]] = {
 }
 
 # Second dropped Wi-Fi chip (BCM4377b, pci14e4,4488): not yet hardware-tested and not
-# yet populated in T2WLANHashstore.kext v1.1.8.
+# yet populated in T2WLANHashstore.kext v1.1.9.
 T2_DROPPED_WIFI_PENDING_MODELS: dict[str, tuple[str, str]] = {
     "MacBookPro15,4": ("BCM4377b", "C-4377__"),
     "MacBookPro16,3": ("BCM4377b", "C-4377__"),

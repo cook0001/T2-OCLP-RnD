@@ -753,11 +753,11 @@ class T2PreflightTests(unittest.TestCase):
         notices = (REPO_ROOT / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
         for token in (
             "OpenCorePkg 1.0.9",
-            "T2TahoeFixup 1.1.8",
+            "T2TahoeFixup 1.1.9",
             "Matteo Iaccarino",
             "Yan Zhaltkevich",
-            "T2WLANInjector 1.1.8",
-            "T2WLANHashstore 1.1.8",
+            "T2WLANInjector 1.1.9",
+            "T2WLANHashstore 1.1.9",
             "Lilu 1.7.2",
             "BlueToolFixup 2.7.2",
             "NVMeFix 1.1.3-PMFix",
@@ -773,11 +773,11 @@ class T2PreflightTests(unittest.TestCase):
             self.assertIn(token, notices, msg=f"Missing {token!r} in THIRD-PARTY-NOTICES.txt")
 
         efi_notices = (REPO_ROOT / "t2-volunteer-kit/THIRD-PARTY-NOTICES-EFI.txt").read_text(encoding="utf-8")
-        for token in ("OpenCorePkg 1.0.9", "Lilu 1.7.2", "DebugEnhancer 1.1.1", "T2TahoeFixup 1.1.8", "T2WLANInjector 1.1.8"):
+        for token in ("OpenCorePkg 1.0.9", "Lilu 1.7.2", "DebugEnhancer 1.1.1", "T2TahoeFixup 1.1.9", "T2WLANInjector 1.1.9"):
             self.assertIn(token, efi_notices, msg=f"Missing {token!r} in THIRD-PARTY-NOTICES-EFI.txt")
 
         docs_lic = (REPO_ROOT / "docs/LICENSE.md").read_text(encoding="utf-8")
-        for token in ("THIRD-PARTY-NOTICES.txt", "T2TahoeFixup 1.1.8", "T2WLANInjector 1.1.8", "OpenCorePkg 1.0.9", "BlueToolFixup 2.7.2", "OpenSSL 3.1.3"):
+        for token in ("THIRD-PARTY-NOTICES.txt", "T2TahoeFixup 1.1.9", "T2WLANInjector 1.1.9", "OpenCorePkg 1.0.9", "BlueToolFixup 2.7.2", "OpenSSL 3.1.3"):
             self.assertIn(token, docs_lic, msg=f"Missing {token!r} in docs/LICENSE.md")
 
         spec = (REPO_ROOT / "OpenCore-Patcher-GUI.spec").read_text(encoding="utf-8")

@@ -1,5 +1,12 @@
 # OpenCore Legacy Patcher changelog
 
+## 3.0.0-t2-beta.2 (T2-OCLP-RnD)
+- Upgrade bundled `T2TahoeFixup`, `T2WLANInjector`, and `T2WLANHashstore` from `1.1.8` to `1.1.9`:
+  - Fix the down-level Safari Cryptex (`volume_type 4`) next-reboot `BORD: 13` / `ignite() returned 80` kernel panic seen on `1.1.8` after installing Safari updates (such as Safari 27.2), scoping `ApBoardID` spoofing to synchronous `AppleImage4::_img4_firmware_execute` calls for `__img4_chip_cryptex1_boot_x86` and `__img4_chip_cryptex1_generic_x86` under `AppleSecureBootPolicy == 0x00`
+  - Fail closed in `evaluateSecureBootPolicyObject()` whenever `AppleSecureBootPolicy` is absent or unreadable without permanently latching on transient early-boot reads
+  - Tighten `matchesProcessTargetList()` so unrelated `com.apple.Mobile*` daemons never match the `ApBoardID` / `BuildManifest` spoof lists
+- Add a prominent warning in [README.md](./README.md) and [t2-volunteer-kit/README.md](./t2-volunteer-kit/README.md) advising users running any version or EFI with `T2TahoeFixup v1.1.8` not to install Safari updates until they update OpenCore to `v1.1.9` and boot with the new kext
+
 ## 3.0.0-t2-beta.1 (T2-OCLP-RnD)
 - Scope this beta pre-release strictly to **Apple T2 Intel Macs only**: narrow `SupportedSMBIOS` to the 10 Tahoe-dropped Intel T2 Macs (`iMacPro1,1`, `MacBookAir8,1/8,2/9,1`, `MacBookPro15,1–15,4`, `MacBookPro16,3`, `Macmini8,1`), allow the 6 native T2 Macs only via explicit native override (`--support_all` / "Allow native models"), and block non-T2 models across `BuildOpenCore`, CLI arguments, OCPBP, and GUI while keeping SIP enabled and the APFS SSV sealed by default
 - Keep `serial_settings="None"` by default across all T2 Macs (including `MacPro7,1` with socketed GPUs)

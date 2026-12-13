@@ -141,7 +141,7 @@ class BuildWirelessNetworking:
         if not verified:
             logging.info(
                 f"- Skipping SSV-safe T2 Wi-Fi kexts for {self.model} ({chip}): "
-                "verified donor SHA-256 digests are not yet populated in T2WLANHashstore v1.1.8"
+                "verified donor SHA-256 digests are not yet populated in T2WLANHashstore v1.1.9"
             )
             return
 

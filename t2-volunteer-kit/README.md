@@ -16,26 +16,29 @@ To check your exact identifier in Terminal:
 sysctl -n hw.model
 ```
 
+> [!WARNING]
+> **Safari Update Warning (`T2TahoeFixup v1.1.8`):** If you are using **any version or EFI with `T2TahoeFixup v1.1.8`**, **do NOT update Safari until you have replaced the EFI with `T2TahoeFixup v1.1.9` and booted macOS with the new kext.** Installing a Safari update on `v1.1.8` triggers a next-reboot `BORD: 13` / `ignite() returned 80` kernel panic when grafting the Safari Cryptex.
+
 ## Direct Downloads
 
 - **Diagnostics App & Recovery Collector (`Mode 1` / `Mode 3`)**: [PatchCraft Diagnostics Releases](https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest) (`PatchCraft-Diagnostics-*.dmg` / `.zip` + standalone `Collect-PatchCraft-Diagnostics.command`)
-- **Mode 2 Debug USB EFIs & Tahoe Test EFI**: [T2-OCLP-RnD Releases](https://github.com/cook0001/T2-OCLP-RnD/releases) (OpenCore `1.0.9`, `T2TahoeFixup 1.1.8`, and `T2WLANInjector` / `T2WLANHashstore 1.1.8`)
+- **Mode 2 Debug USB EFIs & Tahoe Test EFI**: [T2-OCLP-RnD Releases](https://github.com/cook0001/T2-OCLP-RnD/releases) (OpenCore `1.0.9`, `T2TahoeFixup 1.1.9`, and `T2WLANInjector` / `T2WLANHashstore 1.1.9`)
 
 | Model / Kit | Purpose | Direct Download |
 |---|---|---|
 | All T2 Macs (`Mode 1` / `Mode 3`) | Signed macOS diagnostics app & Recovery collector | [PatchCraft Diagnostics (latest)](https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest) |
 | Standalone script | Direct `curl` / Terminal / RecoveryOS run | [Collect-PatchCraft-Diagnostics.command](https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest/download/Collect-PatchCraft-Diagnostics.command) |
-| `iMacPro1,1` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.8`) | [iMacPro1.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/iMacPro1.1-Diag-EFI.zip) |
-| `MacBookAir8,1` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.8` + SSV-safe `BCM4355` Wi-Fi kexts) | [MacBookAir8.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/MacBookAir8.1-Diag-EFI.zip) |
-| `MacBookAir8,2` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.8` + SSV-safe `BCM4355` Wi-Fi kexts) | [MacBookAir8.2-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/MacBookAir8.2-Diag-EFI.zip) |
-| `MacBookAir9,1` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.8`) | [MacBookAir9.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/MacBookAir9.1-Diag-EFI.zip) |
-| `MacBookPro15,1` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.8`) | [MacBookPro15.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/MacBookPro15.1-Diag-EFI.zip) |
-| `MacBookPro15,2` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.8`) | [MacBookPro15.2-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/MacBookPro15.2-Diag-EFI.zip) |
-| `MacBookPro15,3` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.8`) | [MacBookPro15.3-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/MacBookPro15.3-Diag-EFI.zip) |
-| `MacBookPro15,4` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.8`) | [MacBookPro15.4-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/MacBookPro15.4-Diag-EFI.zip) |
-| `MacBookPro16,3` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.8`) | [MacBookPro16.3-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/MacBookPro16.3-Diag-EFI.zip) |
-| `Macmini8,1` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.8`) | [Macmini8.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/Macmini8.1-Diag-EFI.zip) |
-| All 10 dropped T2 Macs (`Tahoe Test`) | External USB EFI with `OpenCore 1.0.9` + `T2TahoeFixup 1.1.8` + `T2WLAN` kexts | [T2-Tahoe-Test-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/T2-Tahoe-Test-EFI.zip) |
+| `iMacPro1,1` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.9`) | [iMacPro1.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/iMacPro1.1-Diag-EFI.zip) |
+| `MacBookAir8,1` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.9` + SSV-safe `BCM4355` Wi-Fi kexts) | [MacBookAir8.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/MacBookAir8.1-Diag-EFI.zip) |
+| `MacBookAir8,2` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.9` + SSV-safe `BCM4355` Wi-Fi kexts) | [MacBookAir8.2-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/MacBookAir8.2-Diag-EFI.zip) |
+| `MacBookAir9,1` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.9`) | [MacBookAir9.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/MacBookAir9.1-Diag-EFI.zip) |
+| `MacBookPro15,1` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.9`) | [MacBookPro15.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/MacBookPro15.1-Diag-EFI.zip) |
+| `MacBookPro15,2` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.9`) | [MacBookPro15.2-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/MacBookPro15.2-Diag-EFI.zip) |
+| `MacBookPro15,3` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.9`) | [MacBookPro15.3-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/MacBookPro15.3-Diag-EFI.zip) |
+| `MacBookPro15,4` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.9`) | [MacBookPro15.4-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/MacBookPro15.4-Diag-EFI.zip) |
+| `MacBookPro16,3` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.9`) | [MacBookPro16.3-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/MacBookPro16.3-Diag-EFI.zip) |
+| `Macmini8,1` (`Mode 2`) | External USB Debug EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.9`) | [Macmini8.1-Diag-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/Macmini8.1-Diag-EFI.zip) |
+| All 10 dropped T2 Macs (`Tahoe Test`) | External USB EFI with `OpenCore 1.0.9` + `T2TahoeFixup 1.1.9` + `T2WLAN` kexts | [T2-Tahoe-Test-EFI.zip](https://github.com/cook0001/T2-OCLP-RnD/releases/latest/download/T2-Tahoe-Test-EFI.zip) |
 
 `PatchCraft Diagnostics.app` is a signed and Apple-notarized Universal2 macOS app (macOS 10.13+). Its standalone collector script (`Collect-PatchCraft-Diagnostics.command`) uses only built-in macOS `zsh` and system utilities (no Python, Homebrew, or Xcode Command Line Tools required) and can be exported onto a USB drive directly from the app via **Logs & Tools -> Export Collector Script for Recovery...**.
 
@@ -92,9 +95,9 @@ By default, T2 Macs block booting `EFI Boot` from external USB drives:
    Running the collector from RecoveryOS captures early `dmesg` (`AppleKeyStore _sep_enabled`, `AppleCredentialManager eosDeviceType`), `IODeviceTree:/efi/platform` (`apple-coprocessor-version`), NVRAM `aapl,panic-info`, read-only scans of all APFS `Preboot` `.im4m` manifests (even when the encrypted Data volume cannot mount), `ProxiedDevice-Bridge` / `PanicReporter` logs, and the USB's `opencore-*.txt` + `config.plist` onto your USB drive in one pass.
 6. Otherwise, reboot back into your normal internal macOS install with the test USB still plugged in, run **PatchCraft Diagnostics.app** (or `Collect-PatchCraft-Diagnostics.command`), approve the admin prompt, attach any panic screen photo, and upload all generated `patchcraft-diag-*.zip` files.
 
-## Testing Open-Source `T2TahoeFixup 1.1.8` (`T2-Tahoe-Test-EFI.zip`)
+## Testing Open-Source `T2TahoeFixup 1.1.9` (`T2-Tahoe-Test-EFI.zip`)
 
-`T2-Tahoe-Test-EFI.zip` is a standalone external-USB DEBUG OpenCore `1.0.9` profile (with `#673`/`#675` `CR0.WP` write-unprotect fixes) bundling the open-source BSD-3-Clause `T2TahoeFixup 1.1.8`, `T2WLANInjector 1.1.8`, and `T2WLANHashstore 1.1.8` kexts (`MinKernel=25.0.0`, `-t2dbg`, `msgbuf=1048576`) without `RestrictEvents.kext` or `WhateverGreen.kext`, paired with the `x86legacyap` `Booter -> Patch`, `DisableIoMapper=False` / `DisableIoMapperMapping=False`, and native DataHub/SMBIOS/AGDP preservation (`ProtocolOverrides -> DataHub=False`, `UpdateSMBIOS=False`, `Automatic=False`).
+`T2-Tahoe-Test-EFI.zip` is a standalone external-USB DEBUG OpenCore `1.0.9` profile (with `#673`/`#675` `CR0.WP` write-unprotect fixes) bundling the open-source BSD-3-Clause `T2TahoeFixup 1.1.9`, `T2WLANInjector 1.1.9`, and `T2WLANHashstore 1.1.9` kexts (`MinKernel=25.0.0`, `-t2dbg`, `msgbuf=1048576`) without `RestrictEvents.kext` or `WhateverGreen.kext`, paired with the `x86legacyap` `Booter -> Patch`, `DisableIoMapper=False` / `DisableIoMapperMapping=False`, and native DataHub/SMBIOS/AGDP preservation (`ProtocolOverrides -> DataHub=False`, `UpdateSMBIOS=False`, `Automatic=False`).
 
 1. Format a spare USB drive as **GPT / FAT32** and copy the `EFI` folder from `T2-Tahoe-Test-EFI.zip` onto its `EFI` partition (and optionally export `Collect-PatchCraft-Diagnostics.command` onto the USB data volume for offline Recovery captures).
 2. **Model-specific overrides** (included in `Model-Overrides/` inside the zip):

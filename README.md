@@ -15,6 +15,9 @@
              <h1>OpenCore Legacy Patcher</h1>
 </div>
 
+> [!WARNING]
+> **Safari Update Warning (`T2TahoeFixup v1.1.8`):** If you are using **any version or EFI with the `T2TahoeFixup v1.1.8` kext** (including `3.0.0-t2-beta.1` or `v1.1.8` volunteer EFIs), **do NOT update Safari until you update OpenCore to `T2TahoeFixup v1.1.9` and boot macOS with the new kext.** Installing a Safari update (such as Safari 27.2) while still on `v1.1.8` triggers a next-reboot `BORD: 13` / `ignite() returned 80` kernel panic when grafting the down-level Safari Cryptex.
+
 A Python-based project revolving around [Acidanthera's OpenCorePkg](https://github.com/acidanthera/OpenCorePkg) and [Lilu](https://github.com/acidanthera/Lilu) for both running and unlocking features in macOS on supported and unsupported Macs.
 
 Our project's main goal is to breathe new life into Macs no longer supported by Apple, allowing for the installation and usage of macOS Big Sur and newer on machines as old as 2007.
@@ -141,16 +144,16 @@ For `-OCPBP` builds, pass `OpenCore-Patcher-OCPBP.pkg` or the extracted `OpenCor
 This branch integrates the open-source Apple T2 Tahoe boot stack into OpenCore Legacy Patcher while keeping SIP enabled and the APFS Signed System Volume (SSV) sealed on T2 Macs (preserving FileVault, Touch ID, Apple Pay, and hardware SEP):
 
 * **OpenCore `1.0.9`** (Acidanthera `master` with `#673`/`#675` `CR0.WP` write-unprotect fixes for `iMacPro1,1` and strict T2 UEFI firmwares, plus `UEFI -> AppleInput -> SimpleTextInputEx = Disabled`)
-* **`T2TahoeFixup 1.1.8`** ([cook0001/T2TahoeFixup](https://github.com/cook0001/T2TahoeFixup), BSD-3-Clause, `MinKernel = 25.0.0`) paired with the `x86legacyap` ARV root-hash `Booter -> Patch`, without `RestrictEvents.kext`
+* **`T2TahoeFixup 1.1.9`** ([cook0001/T2TahoeFixup](https://github.com/cook0001/T2TahoeFixup), BSD-3-Clause, `MinKernel = 25.0.0`) paired with the `x86legacyap` ARV root-hash `Booter -> Patch`, without `RestrictEvents.kext` (includes the down-level Safari Cryptex `BORD: 13` fix, fail-closed Secure Boot policy gate, and tightened process matching)
 * **Hardware T2 invariants**: `SecureBootModel = Disabled`, `DmgLoading = Any`, `ApECID = 0`, `DisableIoMapper = False`, `DisableIoMapperMapping = False`, native SMBIOS/DataHub pass-through (`UEFI -> ProtocolOverrides -> DataHub = False`), native `AppleGraphicsDevicePolicy` and Intel/AMD drivers (omitting `WhateverGreen.kext`, `igfxonln=1`, and `agdpmod` on authentic-SMBIOS builds), and no read-only `BridgeOSHardwareModel` NVRAM flash writes
-* **SSV-safe `BCM4355` Wi-Fi (`MacBookAir8,1`, `MacBookAir8,2`)**: injects `T2WLANInjector 1.1.8` + `T2WLANHashstore 1.1.8` (`MinKernel = 25.0.0`) and provides `--stage_t2_wifi` to verify and stage local pre-Tahoe donor firmware into `/usr/local/share/firmware/wifi/C-4355__s-C1/` without modifying `/System` (`BCM4377b` on `MacBookPro15,4`, `MacBookPro16,3`, `MacBookAir9,1` remains pending donor hash verification)
+* **SSV-safe `BCM4355` Wi-Fi (`MacBookAir8,1`, `MacBookAir8,2`)**: injects `T2WLANInjector 1.1.9` + `T2WLANHashstore 1.1.9` (`MinKernel = 25.0.0`) and provides `--stage_t2_wifi` to verify and stage local pre-Tahoe donor firmware into `/usr/local/share/firmware/wifi/C-4355__s-C1/` without modifying `/System` (`BCM4377b` on `MacBookPro15,4`, `MacBookPro16,3`, `MacBookAir9,1` remains pending donor hash verification)
 * **Read-only T2 pre-flight gate**: checks `AppleSecureBootPolicy == 0x00`, `apple-coprocessor-version == 0x20000`, `bridgeOS` train, `AppleVTD`, `BOSUpdateStarted`, and `AppleFailedBootPolicy` before building OpenCore on a T2 Mac
 
 ## Licenses & Third-Party Notices
 
 This repository is licensed under the [BSD 4-Clause License](./LICENSE.txt) (upstream Copyright (c) 2020-2025 Dhinak G, Mykola Grymalyuk, and individual contributors; fork modifications Copyright (c) 2026 Daniel Cook).
 
-Bundled third-party components (`OpenCorePkg 1.0.9`, `Lilu 1.7.2`, `T2TahoeFixup 1.1.8`, `T2WLANInjector 1.1.8`, `T2WLANHashstore 1.1.8`, `BlueToolFixup` / `BrcmPatchRAM`, `NVMeFix 1.1.3-PMFix`, `SimpleMSR`, `OpenSSL 3.1.3`, `GNU strings`, `wxPython`, and additional kexts/drivers/Python libraries) remain under their respective licenses. Complete verbatim notices are provided in [THIRD-PARTY-NOTICES.txt](./THIRD-PARTY-NOTICES.txt) and summarized in [docs/LICENSE.md](./docs/LICENSE.md), and are packaged inside every distributed `.app`, `.pkg`, standalone `ocpbp` bundle, and T2 volunteer EFI archive.
+Bundled third-party components (`OpenCorePkg 1.0.9`, `Lilu 1.7.2`, `T2TahoeFixup 1.1.9`, `T2WLANInjector 1.1.9`, `T2WLANHashstore 1.1.9`, `BlueToolFixup` / `BrcmPatchRAM`, `NVMeFix 1.1.3-PMFix`, `SimpleMSR`, `OpenSSL 3.1.3`, `GNU strings`, `wxPython`, and additional kexts/drivers/Python libraries) remain under their respective licenses. Complete verbatim notices are provided in [THIRD-PARTY-NOTICES.txt](./THIRD-PARTY-NOTICES.txt) and summarized in [docs/LICENSE.md](./docs/LICENSE.md), and are packaged inside every distributed `.app`, `.pkg`, standalone `ocpbp` bundle, and T2 volunteer EFI archive.
 
 ## Credits
 

@@ -375,7 +375,7 @@ def stage_firmware(
         return (
             False,
             f"{model} ({chip}) does not yet have hardware-tested support or verified SHA-256 digests "
-            f"in T2WLANHashstore.kext v1.1.8.",
+            f"in T2WLANHashstore.kext v1.1.9.",
         )
 
     hardware_ok, hardware_message = check_host_hardware(model, computer)

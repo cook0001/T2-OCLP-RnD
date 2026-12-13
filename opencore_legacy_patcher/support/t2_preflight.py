@@ -334,7 +334,7 @@ def evaluate_t2_preflight(
         else:
             warnings.append(
                 f"{target_model} ({chip}) lost stock Wi-Fi drivers in macOS Tahoe and verified donor "
-                "hashes are not yet in T2WLANHashstore v1.1.8. Use Ethernet or a USB Wi-Fi adapter "
+                "hashes are not yet in T2WLANHashstore v1.1.9. Use Ethernet or a USB Wi-Fi adapter "
                 "to keep SSV, FileVault, and Touch ID intact."
             )
 
