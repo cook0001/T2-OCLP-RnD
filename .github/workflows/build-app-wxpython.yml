@@ -118,7 +118,7 @@ jobs:
             --git-commit-url "${COMMIT_URL}"
             --git-commit-date "${COMMIT_DATE}"
           )
-          if [ -n "$ORG_MAC_DEVELOPER_ID_APPLICATION_IDENTITY" ] && [ -n "$ORG_MAC_NOTARIZATION_APPLE_ID" ] && [ -n "$ORG_MAC_NOTARIZATION_PASSWORD" ] && [ -n "$ORG_MAC_NOTARIZATION_TEAM_ID" ]; then
+          if [ -n "$ORG_MAC_DEVELOPER_ID_APPLICATION_IDENTITY" ] && [ -n "$ORG_MAC_DEVELOPER_ID_INSTALLER_IDENTITY" ] && [ -n "$ORG_MAC_NOTARIZATION_APPLE_ID" ] && [ -n "$ORG_MAC_NOTARIZATION_PASSWORD" ] && [ -n "$ORG_MAC_NOTARIZATION_TEAM_ID" ]; then
             BUILD_ARGS+=(
               --application-signing-identity "$ORG_MAC_DEVELOPER_ID_APPLICATION_IDENTITY"
               --installer-signing-identity "$ORG_MAC_DEVELOPER_ID_INSTALLER_IDENTITY"
@@ -260,6 +260,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ -z "$ORG_MAC_DEVELOPER_ID_APPLICATION_IDENTITY" ] || [ -z "$ORG_MAC_DEVELOPER_ID_INSTALLER_IDENTITY" ] || [ -z "$ORG_MAC_NOTARIZATION_APPLE_ID" ] || [ -z "$ORG_MAC_NOTARIZATION_PASSWORD" ] || [ -z "$ORG_MAC_NOTARIZATION_TEAM_ID" ]; then
+            echo "Skipping GitHub Release upload: Developer ID signing/notarization secrets are not configured; preserving existing release assets."
+            exit 0
+          fi
           gh release upload "${{ github.ref_name }}" \
             release_artifacts/OpenCore-Patcher.app.zip \
             release_artifacts/OpenCore-Patcher.pkg \

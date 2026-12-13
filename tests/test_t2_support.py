@@ -742,6 +742,7 @@ class T2PreflightTests(unittest.TestCase):
         self.assertIn("t2-volunteer-kit/build_volunteer_kit.py", wf)
         self.assertIn("T2-Tahoe-Test-EFI.zip", wf)
         self.assertIn("*-Diag-EFI.zip", wf)
+        self.assertIn("Skipping GitHub Release upload: Developer ID signing/notarization secrets are not configured", wf)
 
     def test_licenses_and_third_party_notices_complete_and_packaged(self) -> None:
         root_lic = (REPO_ROOT / "LICENSE.txt").read_text(encoding="utf-8")
