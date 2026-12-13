@@ -80,21 +80,21 @@ for mod_name in modules:
 class RepoConstantsAndUpdatesTests(unittest.TestCase):
     def test_constants_point_to_fork_repo_and_preserve_psp(self) -> None:
         c = constants.Constants()
-        self.assertEqual(c.repo_slug, "cook0001/OpenCore-Legacy-Patcher")
-        self.assertEqual(c.repo_link, "https://github.com/cook0001/OpenCore-Legacy-Patcher")
+        self.assertEqual(c.repo_slug, "cook0001/T2-OCLP-RnD")
+        self.assertEqual(c.repo_link, "https://github.com/cook0001/T2-OCLP-RnD")
         self.assertEqual(
             c.repo_releases_api,
-            "https://api.github.com/repos/cook0001/OpenCore-Legacy-Patcher/releases/latest",
+            "https://api.github.com/repos/cook0001/T2-OCLP-RnD/releases/latest",
         )
         self.assertEqual(
             c.repo_branches_api,
-            "https://api.github.com/repos/cook0001/OpenCore-Legacy-Patcher/branches",
+            "https://api.github.com/repos/cook0001/T2-OCLP-RnD/branches",
         )
         self.assertEqual(c.ocpbp_docs_link, "https://ocpbp.patchcraft.dev/")
         self.assertTrue(c.ocpbp_version)
         self.assertTrue(c.installer_pkg_url.startswith(c.repo_link))
         self.assertTrue(c.installer_pkg_url_ocpbp.startswith(c.repo_link))
-        self.assertIn("cook0001/OpenCore-Legacy-Patcher", c.installer_pkg_url_nightly)
+        self.assertIn("cook0001/T2-OCLP-RnD", c.installer_pkg_url_nightly)
         self.assertIn("AutoPkg-Assets-OCPBP.pkg.zip", c.installer_pkg_url_ocpbp_nightly)
         self.assertEqual(
             c.url_patcher_support_pkg,
@@ -107,11 +107,11 @@ class RepoConstantsAndUpdatesTests(unittest.TestCase):
             "assets": [
                 {
                     "name": "OpenCore-Patcher.pkg",
-                    "browser_download_url": "https://github.com/cook0001/OpenCore-Legacy-Patcher/releases/download/3.1.0/OpenCore-Patcher.pkg",
+                    "browser_download_url": "https://github.com/cook0001/T2-OCLP-RnD/releases/download/3.1.0/OpenCore-Patcher.pkg",
                 },
                 {
                     "name": "OpenCore-Patcher-OCPBP.pkg",
-                    "browser_download_url": "https://github.com/cook0001/OpenCore-Legacy-Patcher/releases/download/3.1.0/OpenCore-Patcher-OCPBP.pkg",
+                    "browser_download_url": "https://github.com/cook0001/T2-OCLP-RnD/releases/download/3.1.0/OpenCore-Patcher-OCPBP.pkg",
                 },
             ],
         }
@@ -132,7 +132,7 @@ class RepoConstantsAndUpdatesTests(unittest.TestCase):
         self.assertEqual(details_std["Name"], "OpenCore-Patcher.pkg")
         self.assertEqual(
             details_std["Github Link"],
-            "https://github.com/cook0001/OpenCore-Legacy-Patcher/releases/tag/3.1.0",
+            "https://github.com/cook0001/T2-OCLP-RnD/releases/tag/3.1.0",
         )
         mock_get.assert_called_once_with(c_std.repo_releases_api)
 

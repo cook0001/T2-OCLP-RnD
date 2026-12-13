@@ -3,12 +3,14 @@ name: CI - Build wxPython
 on:
   push:
     branches:
+      - rd/2018-mac-support
       - main
     paths-ignore:
       - 'docs/**'
       - 'README.md'
   pull_request:
     branches:
+      - rd/2018-mac-support
       - main
   workflow_dispatch:
   release:
@@ -174,6 +176,7 @@ jobs:
 
       - name: Archive Release Artifacts
         run: |
+          PYTHON_BIN="/Library/Frameworks/Python.framework/Versions/3.11/bin/python3"
           mkdir -p release_artifacts
           ditto -c -k --sequesterRsrc --keepParent dist/OpenCore-Patcher.app release_artifacts/OpenCore-Patcher.app.zip
           ditto -c -k --sequesterRsrc --keepParent dist/ocpbp-variant/OpenCore-Patcher.app release_artifacts/OpenCore-Patcher-OCPBP.app.zip
@@ -183,6 +186,9 @@ jobs:
           cp dist/OpenCore-Patcher-Uninstaller.pkg release_artifacts/
           cp dist/AutoPkg-Assets.pkg release_artifacts/
           cp dist/AutoPkg-Assets-OCPBP.pkg release_artifacts/
+          "$PYTHON_BIN" t2-volunteer-kit/build_volunteer_kit.py --out release_artifacts/t2-volunteer-kit
+          cp release_artifacts/t2-volunteer-kit/*.zip release_artifacts/
+          rm -rf release_artifacts/t2-volunteer-kit
           (
             cd release_artifacts
             shasum -a 256 \
@@ -193,7 +199,9 @@ jobs:
               OpenCore-Patcher-OCPBP.pkg \
               OpenCore-Patcher-OCPBP.app.zip \
               AutoPkg-Assets-OCPBP.pkg \
-              ocpbp-macos-universal2.zip > SHA256SUMS.txt
+              ocpbp-macos-universal2.zip \
+              T2-Tahoe-Test-EFI.zip \
+              *-Diag-EFI.zip > SHA256SUMS.txt
           )
           {
             echo "### Release Artifact SHA-256 Checksums"
@@ -261,6 +269,8 @@ jobs:
             release_artifacts/OpenCore-Patcher-OCPBP.pkg \
             release_artifacts/AutoPkg-Assets-OCPBP.pkg \
             release_artifacts/ocpbp-macos-universal2.zip \
+            release_artifacts/T2-Tahoe-Test-EFI.zip \
+            release_artifacts/*-Diag-EFI.zip \
             release_artifacts/SHA256SUMS.txt \
             --clobber
 

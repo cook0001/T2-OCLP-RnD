@@ -158,17 +158,24 @@ class TestT2ARVBooterPatch(unittest.TestCase):
         self.assertEqual(len(patch["Replace"]), 28)
         self.assertEqual(patch["ReplaceMask"], b"")
 
-    def test_enabled_only_for_dropped_t2_with_disabled_secure_boot(self) -> None:
+    def test_enabled_for_all_dropped_t2_and_forces_t2_secure_boot_disabled(self) -> None:
         for model in DROPPED_T2_MODELS:
             self.assertIn(model, smbios_data.smbios_dictionary)
-            cfg = self._run_security(model, secure_status=False)
-            self.assertTrue(_find_patch(cfg)["Enabled"], msg=f"Expected patch enabled for {model}")
-
-            cfg_secure = self._run_security(model, secure_status=True)
-            self.assertFalse(_find_patch(cfg_secure)["Enabled"], msg=f"Expected patch disabled for {model} when secure_status=True")
+            for secure_flag in (False, True):
+                cfg = self._run_security(model, secure_status=secure_flag)
+                self.assertEqual(cfg["Misc"]["Security"]["SecureBootModel"], "Disabled")
+                self.assertEqual(cfg["Misc"]["Security"]["DmgLoading"], "Any")
+                self.assertEqual(cfg["Misc"]["Security"]["ApECID"], 0)
+                self.assertTrue(_find_patch(cfg)["Enabled"], msg=f"Expected patch enabled for {model}")
 
     def test_disabled_for_native_tahoe_t2_and_non_t2_models(self) -> None:
-        for model in NATIVE_TAHOE_T2_MODELS + ("iMac19,1", "MacBookPro14,1"):
+        for model in NATIVE_TAHOE_T2_MODELS:
+            cfg = self._run_security(model, secure_status=True)
+            self.assertEqual(cfg["Misc"]["Security"]["SecureBootModel"], "Disabled")
+            self.assertEqual(cfg["Misc"]["Security"]["DmgLoading"], "Any")
+            self.assertEqual(cfg["Misc"]["Security"]["ApECID"], 0)
+            self.assertFalse(_find_patch(cfg)["Enabled"], msg=f"Expected patch disabled for {model}")
+        for model in ("iMac19,1", "MacBookPro14,1"):
             cfg = self._run_security(model, secure_status=False)
             self.assertFalse(_find_patch(cfg)["Enabled"], msg=f"Expected patch disabled for {model}")
 

@@ -2029,6 +2029,60 @@
 				<key>PlistPath</key>
 				<string>Contents/Info.plist</string>
 			</dict>
+			<dict>
+				<key>Arch</key>
+				<string>x86_64</string>
+				<key>Comment</key>
+				<string>T2TahoeFixup - Apple T2 macOS Tahoe Support</string>
+				<key>Enabled</key>
+				<false/>
+				<key>MaxKernel</key>
+				<string></string>
+				<key>MinKernel</key>
+				<string>25.0.0</string>
+				<key>BundlePath</key>
+				<string>T2TahoeFixup.kext</string>
+				<key>ExecutablePath</key>
+				<string>Contents/MacOS/T2TahoeFixup</string>
+				<key>PlistPath</key>
+				<string>Contents/Info.plist</string>
+			</dict>
+			<dict>
+				<key>Arch</key>
+				<string>x86_64</string>
+				<key>Comment</key>
+				<string>T2WLANInjector - SSV-Safe T2 Broadcom Wi-Fi PCI Matching</string>
+				<key>Enabled</key>
+				<false/>
+				<key>MaxKernel</key>
+				<string></string>
+				<key>MinKernel</key>
+				<string>25.0.0</string>
+				<key>BundlePath</key>
+				<string>T2WLANInjector.kext</string>
+				<key>ExecutablePath</key>
+				<string></string>
+				<key>PlistPath</key>
+				<string>Contents/Info.plist</string>
+			</dict>
+			<dict>
+				<key>Arch</key>
+				<string>x86_64</string>
+				<key>Comment</key>
+				<string>T2WLANHashstore - SSV-Safe T2 Broadcom Wi-Fi Firmware Verification</string>
+				<key>Enabled</key>
+				<false/>
+				<key>MaxKernel</key>
+				<string></string>
+				<key>MinKernel</key>
+				<string>25.0.0</string>
+				<key>BundlePath</key>
+				<string>T2WLANHashstore.kext</string>
+				<key>ExecutablePath</key>
+				<string>Contents/MacOS/T2WLANHashstore</string>
+				<key>PlistPath</key>
+				<string>Contents/Info.plist</string>
+			</dict>
 		</array>
 		<key>Block</key>
 		<array>
@@ -2922,6 +2976,8 @@
 			<string></string>
 			<key>BoardRevision</key>
 			<data></data>
+			<key>ChassisType</key>
+			<string></string>
 			<key>DevicePathsSupported</key>
 			<integer>0</integer>
 			<key>FSBFrequency</key>
@@ -2949,6 +3005,8 @@
 		<dict>
 			<key>AdviseFeatures</key>
 			<true/>
+			<key>DeviceColors</key>
+			<data></data>
 			<key>SystemMemoryStatus</key>
 			<string>Auto</string>
 			<key>MaxBIOSVersion</key>
@@ -3098,6 +3156,8 @@
 			<integer>1</integer>
 			<key>PointerSpeedMul</key>
 			<integer>1</integer>
+			<key>SimpleTextInputEx</key>
+			<string>Disabled</string>
 		</dict>
 		<key>Audio</key>
 		<dict>
@@ -3137,6 +3197,8 @@
 				<true/>
 				<key>Arguments</key>
 				<string></string>
+				<key>HideVerbose</key>
+				<false/>
 				<key>LoadEarly</key>
 				<false/>
 			</dict>
@@ -3149,6 +3211,8 @@
 				<false/>
 				<key>Arguments</key>
 				<string></string>
+				<key>HideVerbose</key>
+				<false/>
 				<key>LoadEarly</key>
 				<false/>
 			</dict>
@@ -3161,6 +3225,8 @@
 				<false/>
 				<key>Arguments</key>
 				<string></string>
+				<key>HideVerbose</key>
+				<false/>
 				<key>LoadEarly</key>
 				<false/>
 			</dict>
@@ -3173,6 +3239,8 @@
 				<false/>
 				<key>Arguments</key>
 				<string></string>
+				<key>HideVerbose</key>
+				<false/>
 				<key>LoadEarly</key>
 				<false/>
 			</dict>
@@ -3185,6 +3253,8 @@
 				<false/>
 				<key>Arguments</key>
 				<string></string>
+				<key>HideVerbose</key>
+				<false/>
 				<key>LoadEarly</key>
 				<false/>
 			</dict>
@@ -3197,6 +3267,8 @@
 				<false/>
 				<key>Arguments</key>
 				<string></string>
+				<key>HideVerbose</key>
+				<false/>
 				<key>LoadEarly</key>
 				<false/>
 			</dict>
@@ -3209,6 +3281,8 @@
 				<false/>
 				<key>Arguments</key>
 				<string></string>
+				<key>HideVerbose</key>
+				<false/>
 				<key>LoadEarly</key>
 				<false/>
 			</dict>
@@ -3221,6 +3295,8 @@
 				<false/>
 				<key>Arguments</key>
 				<string></string>
+				<key>HideVerbose</key>
+				<false/>
 				<key>LoadEarly</key>
 				<false/>
 			</dict>
@@ -3233,6 +3309,8 @@
 				<false/>
 				<key>Arguments</key>
 				<string></string>
+				<key>HideVerbose</key>
+				<false/>
 				<key>LoadEarly</key>
 				<false/>
 			</dict>
@@ -3245,6 +3323,8 @@
 				<false/>
 				<key>Arguments</key>
 				<string></string>
+				<key>HideVerbose</key>
+				<false/>
 				<key>LoadEarly</key>
 				<false/>
 			</dict>
@@ -3257,6 +3337,8 @@
 				<false/>
 				<key>Arguments</key>
 				<string></string>
+				<key>HideVerbose</key>
+				<false/>
 				<key>LoadEarly</key>
 				<false/>
 			</dict>
@@ -3269,6 +3351,8 @@
 				<false/>
 				<key>Arguments</key>
 				<string></string>
+				<key>HideVerbose</key>
+				<false/>
 				<key>LoadEarly</key>
 				<false/>
 			</dict>
@@ -3281,6 +3365,8 @@
 				<false/>
 				<key>Arguments</key>
 				<string></string>
+				<key>HideVerbose</key>
+				<false/>
 				<key>LoadEarly</key>
 				<false/>
 			</dict>

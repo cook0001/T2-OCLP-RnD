@@ -77,7 +77,7 @@ To start using the project, please see our in-depth guide:
 
 ## Support
 
-For issues, bug reports, or questions specific to builds from this independent fork, please open an issue on [cook0001/OpenCore-Legacy-Patcher Issues](https://github.com/cook0001/OpenCore-Legacy-Patcher/issues) rather than contacting upstream Dortania or official upstream support channels.
+For issues, bug reports, or questions specific to builds from this independent fork, please open an issue on [cook0001/T2-OCLP-RnD Issues](https://github.com/cook0001/T2-OCLP-RnD/issues) rather than contacting upstream Dortania or official upstream support channels.
 
 This project is offered on an AS-IS basis, we do not guarantee support for any issues that may arise. However, there is a community server with other passionate users and developers that can aid you:
 
@@ -89,7 +89,7 @@ This project is offered on an AS-IS basis, we do not guarantee support for any i
 
 To run the project from source, see here: [Build and run from source](./SOURCE.md)
 
-This repository builds two separate release variants from `main`:
+This repository builds two separate release variants from `rd/2018-mac-support` (alongside the T2 volunteer debug and Tahoe test EFI bundles):
 
 * **Standard OCLP** (`OpenCore-Patcher.pkg`, `OpenCore-Patcher.app.zip`, `AutoPkg-Assets.pkg`): regular OpenCore Legacy Patcher without offline Recovery bundling.
 * **OCPBP-bundled OCLP** (`OpenCore-Patcher-OCPBP.pkg`, `OpenCore-Patcher-OCPBP.app.zip`, `AutoPkg-Assets-OCPBP.pkg`, `ocpbp-macos-universal2.zip`): includes the 3-partition offline Recovery USB creator and standalone headless `ocpbp` CLI/TUI. For the full Recovery workflow guide and OCPBP progress updates, see [ocpbp.patchcraft.dev](https://ocpbp.patchcraft.dev/) and [docs/OCPBP-ARCHITECTURE.md](./docs/OCPBP-ARCHITECTURE.md).
@@ -130,24 +130,34 @@ spctl --assess --type execute -vv OpenCore-Patcher.app
 xcrun stapler validate OpenCore-Patcher.app
 
 # 4. Verify GitHub SLSA build provenance attestation (for CI-built releases)
-gh attestation verify OpenCore-Patcher.pkg --repo cook0001/OpenCore-Legacy-Patcher
+gh attestation verify OpenCore-Patcher.pkg --repo cook0001/T2-OCLP-RnD
 ```
 
 For `-OCPBP` builds, pass `OpenCore-Patcher-OCPBP.pkg` or the extracted `OpenCore-Patcher.app` in place of `OpenCore-Patcher.pkg`.
 
-Automated third-party scanner tracking (including documented false positives and run logs): [Third-Party Scanner Transparency Log](https://github.com/cook0001/OpenCore-Legacy-Patcher/issues?q=is%3Aissue+label%3Abridgepatcher-watch).
+## Apple T2 macOS Tahoe Support (`rd/2018-mac-support`)
+
+This branch integrates the open-source Apple T2 Tahoe boot stack into OpenCore Legacy Patcher while keeping SIP enabled and the APFS Signed System Volume (SSV) sealed on T2 Macs (preserving FileVault, Touch ID, Apple Pay, and hardware SEP):
+
+* **OpenCore `1.0.9`** (Acidanthera `master` with `#673`/`#675` `CR0.WP` write-unprotect fixes for `iMacPro1,1` and strict T2 UEFI firmwares, plus `UEFI -> AppleInput -> SimpleTextInputEx = Disabled`)
+* **`T2TahoeFixup 1.1.8`** ([cook0001/T2TahoeFixup](https://github.com/cook0001/T2TahoeFixup), BSD-3-Clause, `MinKernel = 25.0.0`) paired with the `x86legacyap` ARV root-hash `Booter -> Patch`, without `RestrictEvents.kext`
+* **Hardware T2 invariants**: `SecureBootModel = Disabled`, `DmgLoading = Any`, `ApECID = 0`, `DisableIoMapper = False`, `DisableIoMapperMapping = False`, native SMBIOS/DataHub pass-through (`UEFI -> ProtocolOverrides -> DataHub = False`), native `AppleGraphicsDevicePolicy` and Intel/AMD drivers (omitting `WhateverGreen.kext`, `igfxonln=1`, and `agdpmod` on authentic-SMBIOS builds), and no read-only `BridgeOSHardwareModel` NVRAM flash writes
+* **SSV-safe `BCM4355` Wi-Fi (`MacBookAir8,1`, `MacBookAir8,2`)**: injects `T2WLANInjector 1.1.8` + `T2WLANHashstore 1.1.8` (`MinKernel = 25.0.0`) and provides `--stage_t2_wifi` to verify and stage local pre-Tahoe donor firmware into `/usr/local/share/firmware/wifi/C-4355__s-C1/` without modifying `/System` (`BCM4377b` on `MacBookPro15,4`, `MacBookPro16,3`, `MacBookAir9,1` remains pending donor hash verification)
+* **Read-only T2 pre-flight gate**: checks `AppleSecureBootPolicy == 0x00`, `apple-coprocessor-version == 0x20000`, `bridgeOS` train, `AppleVTD`, `BOSUpdateStarted`, and `AppleFailedBootPolicy` before building OpenCore on a T2 Mac
 
 ## Credits
 
-### Fork Maintainer
+### Fork Maintainer & T2 Contributors
 
 * [Daniel Cook (cook0001)](https://github.com/cook0001)
-  * Maintainer of this independent fork ([cook0001/OpenCore-Legacy-Patcher](https://github.com/cook0001/OpenCore-Legacy-Patcher), [oclp.patchcraft.dev](https://oclp.patchcraft.dev/))
+  * Maintainer of [cook0001/T2-OCLP-RnD](https://github.com/cook0001/T2-OCLP-RnD) ([t2oclp.patchcraft.dev](https://t2oclp.patchcraft.dev/)), [cook0001/OpenCore-Legacy-Patcher](https://github.com/cook0001/OpenCore-Legacy-Patcher), and [cook0001/T2TahoeFixup](https://github.com/cook0001/T2TahoeFixup)
+  * T2 Tahoe OpenCore 1.0.9 integration, ARV `x86legacyap` Booter patch, native DataHub/AGDP/IOMMU preservation, SSV-safe `T2WLAN` Wi-Fi firmware staging, and read-only T2 pre-flight gate
   * [OpenCore Post-Boot Patcher (OCPBP)](https://ocpbp.patchcraft.dev/) offline Recovery USB creator, headless Recovery CLI/TUI, and dual-variant build integration
-  * Single-window wxPython GUI rework, HTTP download retry/resume, and updater lifecycle fixes
-  * `MacPro6,1` EFI/GPU support, PCIe GPU bridge ACPI SSDT generation, `NVMeFix` `initActivePM` heap fix, and Broadwell IGC / Tahoe AMD GCN, Vega, and Navi root-patch fixes
-  * Fusion Drive Tahoe warning, Windows shared ESP detection, single-partition GPT installer support, and interactive pending macOS update cleanup
-  * Universal2 Apple Developer ID signing, notarization, SLSA build provenance, and cross-platform CI test suite
+  * Single-window wxPython GUI rework, HTTP download retry/resume, legacy DMG keyblob compatibility, and Universal2 Developer ID signing/notarization
+* Matteo Iaccarino
+  * Original author of `T2TahoeFixup` (BSD-3-Clause)
+* [Yan Zhaltkevich](https://github.com/yan-zhaltkevich)
+  * `T2TahoeFixup` manifest parser, security hardening, and host unit test contributions
 
 ### Upstream OpenCore Legacy Patcher Contributors
 

@@ -26,6 +26,7 @@ from ..datasets import (
 from . import (
     utilities,
     defaults,
+    t2_wifi_firmware,
     validation
 )
 
@@ -130,6 +131,10 @@ class arguments:
 
         if self.args.sync_esp:
             self._sync_esp_handler()
+            return
+
+        if getattr(self.args, "stage_t2_wifi", False):
+            self._stage_t2_wifi_handler()
             return
 
         if self.args.build:
@@ -265,6 +270,28 @@ class arguments:
             mode="rebuild",
         )
         logging.info(f"Internal ESP sync completed: {result}")
+
+
+    def _stage_t2_wifi_handler(self) -> None:
+        """
+        Stage cryptographically verified local pre-Tahoe donor Wi-Fi firmware for a dropped T2 Mac
+        into <target>/usr/local/share/firmware/wifi/<subdir>/ without touching the sealed SSV.
+        """
+        model = self.args.model or self.constants.custom_model or self.constants.computer.real_model
+        source = Path(self.args.t2_wifi_source) if getattr(self.args, "t2_wifi_source", None) else None
+        target = Path(self.args.t2_wifi_target) if getattr(self.args, "t2_wifi_target", None) else Path("/")
+        logging.info(f"Staging SSV-safe T2 Wi-Fi firmware for {model} (target={target})")
+        ok, message = t2_wifi_firmware.stage_firmware(
+            model,
+            self.constants.computer,
+            explicit_source=source,
+            target_root=target,
+        )
+        if ok:
+            logging.info(f"- {message}")
+        else:
+            logging.error(f"- {message}")
+            sys.exit(1)
 
 
     def _sys_patch_handler(self) -> None:
@@ -411,7 +438,8 @@ If you plan to create the USB for another machine, please select the "Change Mod
         else:
             self.constants.sip_status = True  # Override Defaults detected
 
-        if self.args.disable_smb:
+        target_model = self.constants.custom_model or self.constants.computer.real_model
+        if self.args.disable_smb or utilities.is_t2_mac(target_model, self.constants):
             logging.info("- Set Disable SecureBootModel configuration")
             self.constants.secure_status = False
         else:

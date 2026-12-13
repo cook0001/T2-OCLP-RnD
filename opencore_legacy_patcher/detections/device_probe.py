@@ -17,6 +17,7 @@ from . import ioreg
 from ..support import utilities
 
 from ..datasets import (
+    model_array,
     pci_data,
     usb_data
 )
@@ -685,6 +686,7 @@ class Computer:
     third_party_sata_ssd: Optional[bool] = False
     pcie_webcam: Optional[bool] = False
     t1_chip: Optional[bool] = False
+    t2_chip: Optional[bool] = False
     secure_boot_model: Optional[str] = None
     secure_boot_policy: Optional[int] = None
     oclp_sys_version: Optional[str] = None
@@ -711,6 +713,7 @@ class Computer:
         computer.bluetooth_probe()
         computer.topcase_probe()
         computer.t1_probe()
+        computer.t2_probe()
         computer.ambient_light_sensor_probe()
         computer.pcie_webcam_probe()
         computer.sata_disk_probe()
@@ -1040,6 +1043,25 @@ class Computer:
                     continue
                 self.t1_chip = True
                 break
+
+    def t2_probe(self):
+        if self.real_model in model_array.T2Macs:
+            self.t2_chip = True
+            return
+        entry = ioreg.IORegistryEntryFromPath(ioreg.kIOMasterPortDefault, b"IODeviceTree:/efi/platform")
+        if not entry:
+            return
+        try:
+            value = ioreg.IORegistryEntryCreateCFProperty(
+                entry, "apple-coprocessor-version", ioreg.kCFAllocatorDefault, ioreg.kNilOptions
+            )
+            if value:
+                native = ioreg.corefoundation_to_native(value)
+                version = int.from_bytes(native, byteorder="little") if isinstance(native, bytes) else native
+                if version == 0x20000:
+                    self.t2_chip = True
+        finally:
+            ioreg.IOObjectRelease(entry)
 
     def sata_disk_probe(self):
         # Get all SATA Controllers/Disks from 'system_profiler SPSerialATADataType'

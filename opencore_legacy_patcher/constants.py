@@ -26,19 +26,19 @@ class Constants:
         self.discord_link:                    str = "https://discord.gg/rqdPgH8xSN"
         self.guide_link:                      str = "https://dortania.github.io/OpenCore-Legacy-Patcher/"
         self.ocpbp_docs_link:                 str = "https://ocpbp.patchcraft.dev/"
-        self.repo_slug:                       str = "cook0001/OpenCore-Legacy-Patcher"
+        self.repo_slug:                       str = "cook0001/T2-OCLP-RnD"
         self.repo_link:                       str = f"https://github.com/{self.repo_slug}"
         self.repo_releases_api:               str = f"https://api.github.com/repos/{self.repo_slug}/releases/latest"
         self.repo_releases_list_api:          str = f"https://api.github.com/repos/{self.repo_slug}/releases?per_page=10"
         self.repo_branches_api:               str = f"https://api.github.com/repos/{self.repo_slug}/branches"
         self.installer_pkg_url:               str = f"{self.repo_link}/releases/download/{self.patcher_version}/AutoPkg-Assets.pkg"
-        self.installer_pkg_url_nightly:       str = f"https://nightly.link/{self.repo_slug}/workflows/build-app-wxpython/main/AutoPkg-Assets.pkg.zip"
+        self.installer_pkg_url_nightly:       str = f"https://nightly.link/{self.repo_slug}/workflows/build-app-wxpython/rd/2018-mac-support/AutoPkg-Assets.pkg.zip"
         self.installer_pkg_url_ocpbp:         str = f"{self.repo_link}/releases/download/{self.patcher_version}/AutoPkg-Assets-OCPBP.pkg"
-        self.installer_pkg_url_ocpbp_nightly: str = f"https://nightly.link/{self.repo_slug}/workflows/build-app-wxpython/main/AutoPkg-Assets-OCPBP.pkg.zip"
+        self.installer_pkg_url_ocpbp_nightly: str = f"https://nightly.link/{self.repo_slug}/workflows/build-app-wxpython/rd/2018-mac-support/AutoPkg-Assets-OCPBP.pkg.zip"
 
         # OpenCore Versioning
         # https://github.com/acidanthera/OpenCorePkg
-        self.opencore_version: str = "1.0.6"
+        self.opencore_version: str = "1.0.9"
 
         # Kext Versioning
         ## Acidanthera
@@ -141,6 +141,12 @@ class Constants:
 
         ## Jazzzny
         self.legacy_keyboard: str = "1.0.0"  # LegacyKeyboardInjector - Jazzzny
+
+        ## T2TahoeFixup / T2WLAN
+        ## https://github.com/cook0001/T2TahoeFixup
+        self.t2tahoefixup_version:     str = "1.1.8"  # T2TahoeFixup
+        self.t2wlan_injector_version:  str = "1.1.8"  # T2WLANInjector
+        self.t2wlan_hashstore_version: str = "1.1.8"  # T2WLANHashstore
 
         # Get resource path
         self.current_path:  Path = Path(__file__).parent.parent.resolve()
@@ -713,6 +719,18 @@ class Constants:
     @property
     def usb_map_template_path(self):
         return self.plist_folder_path / Path("USB-Map.kext")
+
+    @property
+    def t2tahoefixup_path(self):
+        return self.payload_kexts_path / Path(f"T2/T2TahoeFixup-{self.t2tahoefixup_version}-Release.zip")
+
+    @property
+    def t2wlan_injector_path(self):
+        return self.payload_kexts_path / Path(f"T2/T2WLANInjector-{self.t2wlan_injector_version}.zip")
+
+    @property
+    def t2wlan_hashstore_path(self):
+        return self.payload_kexts_path / Path(f"T2/T2WLANHashstore-{self.t2wlan_hashstore_version}-Release.zip")
 
     # Build Location
     @property

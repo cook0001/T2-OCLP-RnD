@@ -10,6 +10,7 @@ import traceback
 
 from .. import constants
 from ..efi_builder import build
+from ..support import t2_preflight
 from ..wx_gui import gui_support, gui_strings
 
 
@@ -48,6 +49,42 @@ class BuildPanel(wx.Panel):
             while gui_support.PayloadMount(self.constants, self.app).is_unpack_finished() is False:
                 wx.Yield()
                 time.sleep(self.constants.thread_sleep_interval)
+
+            target_model = self.constants.custom_model or self.constants.computer.real_model
+            host_model = self.constants.computer.real_model
+            if not self.constants.validate:
+                preflight = t2_preflight.run_t2_preflight(target_model, host_model)
+                if preflight.blocked:
+                    summary = t2_preflight.format_preflight_summary(preflight)
+                    logging.error(f"T2 pre-flight gate blocked build for {target_model}:\n{summary}")
+                    err_dlg = wx.MessageDialog(
+                        self.app,
+                        summary,
+                        "T2 Pre-Flight Check Failed",
+                        wx.OK | wx.ICON_ERROR,
+                    )
+                    try:
+                        err_dlg.ShowModal()
+                    finally:
+                        err_dlg.Destroy()
+                    self.log_panel.finish(enable_primary=False)
+                    return
+                if preflight.warnings:
+                    summary = t2_preflight.format_preflight_summary(preflight)
+                    logging.warning(f"T2 pre-flight warnings for {target_model}:\n{summary}")
+                    warn_dlg = wx.MessageDialog(
+                        self.app,
+                        f"{summary}\n\nContinue building OpenCore?",
+                        "T2 Pre-Flight Warnings",
+                        wx.YES_NO | wx.ICON_WARNING,
+                    )
+                    try:
+                        response = warn_dlg.ShowModal()
+                    finally:
+                        warn_dlg.Destroy()
+                    if response != wx.ID_YES:
+                        self.log_panel.finish(enable_primary=False)
+                        return
 
             thread = threading.Thread(target=self._build)
             thread.start()

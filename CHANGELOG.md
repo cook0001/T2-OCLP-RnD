@@ -1,5 +1,20 @@
 # OpenCore Legacy Patcher changelog
 
+## 3.0.0-rc.5-t2.1 (T2-OCLP-RnD)
+- Enable first-class EFI build support for all 10 Tahoe-dropped Intel T2 Macs (`iMacPro1,1`, `MacBookAir8,1/8,2/9,1`, `MacBookPro15,1–15,4`, `MacBookPro16,3`, `Macmini8,1`) while keeping SIP enabled and the APFS SSV sealed by default
+- Upgrade bundled OpenCorePkg to `1.0.9` (Acidanthera `08d90b35`, including `#673`/`#675` `CR0.WP` write-unprotect fixes for `iMacPro1,1` and strict T2 UEFI firmwares) along with Universal2 `ocvalidate`, `macserial`, and `disklabel`, and add OpenCore 1.0.9 `config.plist` schema fields (`SimpleTextInputEx`, `ChassisType`, `DeviceColors`, driver `HideVerbose`)
+- Bundle official open-source `T2TahoeFixup 1.1.8`, `T2WLANInjector 1.1.8`, and `T2WLANHashstore 1.1.8` (`MinKernel=25.0.0`, BSD-3-Clause) and skip `RestrictEvents.kext` on T2 Macs to prevent `kern.hv_vmm_present` hook conflicts
+- Enforce Apple T2 hardware invariants in the EFI builder:
+  - `SecureBootModel=Disabled`, `DmgLoading=Any`, `ApECID=0`, and the `x86legacyap` ARV root-hash `Booter -> Patch` for all Tahoe-dropped T2 models
+  - `DisableIoMapper=False` and `DisableIoMapperMapping=False` to preserve `AppleVTD` IOMMU DMA for `SEPM`, `BCE`, `ADIO`, and `ANS2`
+  - Native SMBIOS and DataHub preservation (`UEFI -> ProtocolOverrides -> DataHub=False` even when SMBIOS spoofing or custom serials are explicitly configured) so `apple-coprocessor-version` (`0x20000`) and hardware SEP stay intact
+  - Native Intel/AMD drivers and `AppleGraphicsDevicePolicy` on authentic-SMBIOS T2 builds (omitting `WhateverGreen.kext`, `igfxonln=1`, and `agdpmod`; gating `agdpmod` strictly to explicit SMBIOS-spoofed builds without `AGDP-Override.kext` using target model GPUs)
+  - Never write read-only `4D1EDE05-...:BridgeOSHardwareModel` to NVRAM flash; scrub any legacy `7C436110-...:BridgeOSHardwareModel` entry on boot
+- Add SSV-safe `BCM4355` Wi-Fi support (`MacBookAir8,1`, `MacBookAir8,2`): inject `T2WLANInjector` + `T2WLANHashstore` with host hardware verification on local builds and add `--stage_t2_wifi` (`--t2_wifi_source`, `--t2_wifi_target`) to verify SHA-256 digests and stage user-owned donor firmware into `/usr/local/share/firmware/wifi/C-4355__s-C1/`
+- Add read-only T2 pre-flight gate in `BuildPanel` checking `AppleSecureBootPolicy == 0x00`, `apple-coprocessor-version == 0x20000`, `bridgeOS` train, `AppleVTD`, `BOSUpdateStarted`, `AppleFailedBootPolicy`, Activation Lock, and SSV-safe Wi-Fi staging status
+- Sync latest `cook0001/OpenCore-Legacy-Patcher` `main` improvements (single-window wxPython GUI/download stability, legacy macOS 12 and older `encrcdsa` DMG keyblob compatibility, Fusion Drive Tahoe warning, Windows shared ESP check, single-partition GPT installer support, and interactive pending update cleanup)
+- Update `t2-volunteer-kit` (`T2-Tahoe-Test-EFI.zip` with `MacBookAir8.x`, `MacBookPro15.1`, and `iMacPro1.1` overrides plus all 10 `<Model>-Diag-EFI.zip` bundles) and CI release workflow to publish and attest both OCLP/OCPBP packages and T2 volunteer EFIs
+
 ## 3.0.0
 - Implement macOS 26 Tahoe support (EduCovas & ASentientBot)
   - Non-Metal GPU acceleration patches for macOS 26 

@@ -142,6 +142,16 @@ class GenerateDefaults:
                 # Hardware Detection will never hit this
                 self.constants.serial_settings = "Minimal"
 
+        if utilities.is_t2_mac(self.model, self.constants):
+            # Real T2 Macs under OpenCore must keep SecureBootModel=Disabled (ApECID=0)
+            # with Startup Security Utility set to No Security so AppleImage4 selects
+            # __chip_cryptex1_boot_x86_void without clobbering native HardwareModel.
+            # T2TahoeFixup handles Tahoe kern.hv_vmm_present spoofing directly, so do
+            # not force RestrictEvents VMM alongside it.
+            self.constants.secure_status = False
+            self.constants.force_vmm = False
+            return
+
         # Check if effective SMBIOS uses T2 SecureBootModel; if so and root patching is needed (broken .im4m seal), disable SBM and force VMM
         if self.constants.override_smbios != "Default":
             target_model = self.constants.override_smbios

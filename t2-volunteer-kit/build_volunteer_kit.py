@@ -15,25 +15,19 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from opencore_legacy_patcher import constants
+from opencore_legacy_patcher.datasets import model_array, t2_wifi_data
 from opencore_legacy_patcher.efi_builder import build
+from opencore_legacy_patcher.support import utilities
 
 
-TARGET_MODELS = [
-    "iMacPro1,1",
-    "MacBookAir8,1",
-    "MacBookAir8,2",
-    "MacBookAir9,1",
-    "MacBookPro15,1",
-    "MacBookPro15,2",
-    "MacBookPro15,3",
-    "MacBookPro15,4",
-    "MacBookPro16,3",
-    "Macmini8,1",
-]
+TARGET_MODELS = list(model_array.T2TahoeDroppedMacs)
 
-
-DEFAULT_T2TAHOEFIXUP_ZIP = REPO_ROOT / "payloads/Kexts/T2/T2TahoeFixup-1.1.0-Release.zip"
+_DEFAULT_CONSTANTS = constants.Constants()
+DEFAULT_T2TAHOEFIXUP_ZIP = _DEFAULT_CONSTANTS.t2tahoefixup_path
+DEFAULT_T2WLAN_INJECTOR_ZIP = _DEFAULT_CONSTANTS.t2wlan_injector_path
+DEFAULT_T2WLAN_HASHSTORE_ZIP = _DEFAULT_CONSTANTS.t2wlan_hashstore_path
 T2TAHOEFIXUP_LICENSE = Path(__file__).resolve().parent / "LICENSE-T2TahoeFixup.txt"
+T2WLAN_LICENSE = Path(__file__).resolve().parent / "LICENSE-T2WLAN.txt"
 
 
 def _copy_if_present(src: Path, dst: Path) -> None:
@@ -80,6 +74,8 @@ def _add_boot_args(cfg: dict, extra_args: list[str]) -> None:
 def _apply_safe_diag_defaults(cfg: dict, model_label: str, extra_boot_args: list[str]) -> None:
     cfg["Misc"]["Boot"]["LauncherOption"] = "Disabled"
     cfg["Misc"]["Security"]["SecureBootModel"] = "Disabled"
+    cfg["Misc"]["Security"]["DmgLoading"] = "Any"
+    cfg["Misc"]["Security"]["ApECID"] = 0
     cfg["NVRAM"]["WriteFlash"] = False
     cfg["NVRAM"]["Add"].setdefault("4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102", {})["OCLP-Model"] = model_label
     cfg["UEFI"]["APFS"]["HideVerbose"] = False
@@ -88,6 +84,8 @@ def _apply_safe_diag_defaults(cfg: dict, model_label: str, extra_boot_args: list
     cfg["PlatformInfo"]["UpdateDataHub"] = False
     cfg["PlatformInfo"]["UpdateSMBIOS"] = False
     cfg["PlatformInfo"]["UpdateNVRAM"] = False
+    cfg["Kernel"]["Quirks"]["DisableIoMapper"] = False
+    cfg["Kernel"]["Quirks"]["DisableIoMapperMapping"] = False
     _add_boot_args(cfg, extra_boot_args)
 
 
@@ -98,8 +96,9 @@ def _validate_t2_diag_config(
     expected_boot_args: list[str],
     *,
     require_gpu_prefs: bool = False,
-    require_t2tf: bool = False,
+    require_t2tf: bool = True,
     require_ios3xe: bool = False,
+    require_t2_wifi: bool = False,
 ) -> None:
     result = subprocess.run(
         [str(ocvalidate_path), str(config_plist)],
@@ -119,6 +118,8 @@ def _validate_t2_diag_config(
         raise RuntimeError(f"Expected WriteFlash=False for {label}")
     if cfg["UEFI"]["APFS"]["HideVerbose"] is not False:
         raise RuntimeError(f"Expected APFS HideVerbose=False for {label}")
+    if cfg["UEFI"]["AppleInput"].get("SimpleTextInputEx") != "Disabled":
+        raise RuntimeError(f"Expected AppleInput SimpleTextInputEx=Disabled for {label}")
     if cfg["UEFI"]["ProtocolOverrides"]["DataHub"] is not False:
         raise RuntimeError(f"Expected UEFI ProtocolOverrides DataHub=False for {label}")
     if cfg["PlatformInfo"]["UpdateDataHub"] is not False:
@@ -129,6 +130,13 @@ def _validate_t2_diag_config(
         raise RuntimeError(f"Expected PlatformInfo Automatic=False for {label}")
     if cfg["Misc"]["Security"]["SecureBootModel"] != "Disabled":
         raise RuntimeError(f"Expected SecureBootModel=Disabled for {label}: {cfg['Misc']['Security']['SecureBootModel']}")
+    if cfg["Kernel"]["Quirks"]["DisableIoMapper"] is not False:
+        raise RuntimeError(f"Expected DisableIoMapper=False for {label}")
+    if cfg["Kernel"]["Quirks"]["DisableIoMapperMapping"] is not False:
+        raise RuntimeError(f"Expected DisableIoMapperMapping=False for {label}")
+    for guid_entries in cfg["NVRAM"].get("Add", {}).values():
+        if isinstance(guid_entries, dict) and "BridgeOSHardwareModel" in guid_entries:
+            raise RuntimeError(f"Unexpected read-only BridgeOSHardwareModel NVRAM write in {label}")
 
     if require_gpu_prefs:
         gpp = cfg["NVRAM"]["Add"].get("FA4CE28D-B62F-4C99-9CC3-6815686E30F9", {}).get("gpu-power-prefs")
@@ -139,6 +147,9 @@ def _validate_t2_diag_config(
     for arg in expected_boot_args:
         if arg not in final_boot_args:
             raise RuntimeError(f"Missing {arg} in boot-args for {label}")
+    for forbidden in ("igfxonln=1", "agdpmod=vit9696", "agdpmod=pikera", "aks-endpoint=0"):
+        if forbidden in final_boot_args:
+            raise RuntimeError(f"Forbidden T2 boot-arg {forbidden} present in {label}")
 
     arv_patches = [
         p for p in cfg.get("Booter", {}).get("Patch", [])
@@ -147,11 +158,14 @@ def _validate_t2_diag_config(
     if not arv_patches:
         raise RuntimeError(f"Missing enabled T2 ARV x86legacyap Booter patch for {label}")
 
+    kernel_add = cfg.get("Kernel", {}).get("Add", [])
+    enabled_paths = [k.get("BundlePath") for k in kernel_add if k.get("Enabled") is True]
+    if "RestrictEvents.kext" in enabled_paths:
+        raise RuntimeError(f"RestrictEvents.kext must not be enabled on T2 in {label}")
+    if "WhateverGreen.kext" in enabled_paths:
+        raise RuntimeError(f"WhateverGreen.kext must not be enabled on authentic-SMBIOS T2 in {label}")
+
     if require_t2tf:
-        kernel_add = cfg.get("Kernel", {}).get("Add", [])
-        enabled_paths = [k.get("BundlePath") for k in kernel_add if k.get("Enabled") is True]
-        if "RestrictEvents.kext" in enabled_paths:
-            raise RuntimeError(f"RestrictEvents.kext must not be enabled alongside T2TahoeFixup in {label}")
         if "Lilu.kext" not in enabled_paths or "T2TahoeFixup.kext" not in enabled_paths:
             raise RuntimeError(f"Lilu.kext and T2TahoeFixup.kext must both be enabled in {label}")
         if enabled_paths.index("Lilu.kext") >= enabled_paths.index("T2TahoeFixup.kext"):
@@ -165,9 +179,15 @@ def _validate_t2_diag_config(
             raise RuntimeError(f"Invalid T2TahoeFixup.kext Kernel->Add entry in {label}: {t2tf_entries!r}")
 
     if require_ios3xe:
-        ios3xe_entries = [k for k in cfg.get("Kernel", {}).get("Add", []) if k.get("BundlePath") == "IOS3XeFamily.kext"]
+        ios3xe_entries = [k for k in kernel_add if k.get("BundlePath") == "IOS3XeFamily.kext"]
         if not ios3xe_entries or ios3xe_entries[0].get("Enabled") is not True:
             raise RuntimeError(f"Expected IOS3XeFamily.kext Enabled=True in {label}")
+
+    if require_t2_wifi:
+        for bundle in ("T2WLANInjector.kext", "T2WLANHashstore.kext"):
+            matches = [k for k in kernel_add if k.get("BundlePath") == bundle]
+            if len(matches) != 1 or matches[0].get("Enabled") is not True or matches[0].get("MinKernel") != "25.0.0":
+                raise RuntimeError(f"Expected {bundle} Enabled=True MinKernel=25.0.0 in {label}: {matches!r}")
 
 
 def _package_zip(source_dir: Path, zip_path: Path) -> None:
@@ -189,9 +209,14 @@ def build_tahoe_test_efi(
     out_dir: Path,
     t2tahoefixup_zip: Path,
     readme: Path,
+    *,
+    t2wlan_injector_zip: Path = DEFAULT_T2WLAN_INJECTOR_ZIP,
+    t2wlan_hashstore_zip: Path = DEFAULT_T2WLAN_HASHSTORE_ZIP,
 ) -> None:
-    if not t2tahoefixup_zip.is_file():
-        raise FileNotFoundError(f"T2TahoeFixup zip not found: {t2tahoefixup_zip}")
+    for required in (t2tahoefixup_zip, t2wlan_injector_zip, t2wlan_hashstore_zip):
+        if not required.is_file():
+            raise FileNotFoundError(f"Required T2 kext archive not found: {required}")
+
     with zipfile.ZipFile(t2tahoefixup_zip) as archive:
         info = plistlib.loads(archive.read("T2TahoeFixup.kext/Contents/Info.plist"))
         t2tf_version = str(info.get("CFBundleVersion") or "")
@@ -222,56 +247,50 @@ def build_tahoe_test_efi(
         kexts_dir = efi_dir / "OC/Kexts"
         config_plist = efi_dir / "OC/config.plist"
 
-        re_dir = kexts_dir / "RestrictEvents.kext"
-        if re_dir.exists():
-            shutil.rmtree(re_dir)
         _extract_kext_zip(t2tahoefixup_zip, kexts_dir, "T2TahoeFixup.kext")
+        _extract_kext_zip(t2wlan_injector_zip, kexts_dir, "T2WLANInjector.kext")
+        _extract_kext_zip(t2wlan_hashstore_zip, kexts_dir, "T2WLANHashstore.kext")
         _extract_kext_zip(ios3xe_zips[-1], kexts_dir, "IOS3XeFamily.kext")
 
         cfg = plistlib.load(config_plist.open("rb"))
         _apply_safe_diag_defaults(cfg, "T2-Tahoe-Test", ["-no_compat_check", "msgbuf=1048576", "-t2dbg"])
 
-        new_kernel_add = []
-        t2tf_entry = {
-            "Arch": "x86_64",
-            "BundlePath": "T2TahoeFixup.kext",
-            "Comment": "macOS Tahoe T2 bypass",
-            "Enabled": True,
-            "ExecutablePath": "Contents/MacOS/T2TahoeFixup",
-            "MaxKernel": "",
-            "MinKernel": "25.0.0",
-            "PlistPath": "Contents/Info.plist",
-        }
-        has_ios3xe = False
-        inserted_t2tf = False
-        for k in cfg["Kernel"]["Add"]:
-            bp = k.get("BundlePath", "")
-            if bp == "RestrictEvents.kext" or bp == "T2TahoeFixup.kext":
-                continue
-            if bp == "IOS3XeFamily.kext":
-                k = dict(k)
-                k["Enabled"] = False
-                has_ios3xe = True
-            new_kernel_add.append(k)
-            if bp == "Lilu.kext":
-                new_kernel_add.append(dict(t2tf_entry))
-                inserted_t2tf = True
-        if not inserted_t2tf:
-            new_kernel_add.insert(0, dict(t2tf_entry))
-        if not has_ios3xe:
-            new_kernel_add.append(
-                {
-                    "Arch": "x86_64",
-                    "BundlePath": "IOS3XeFamily.kext",
-                    "Comment": "Restore S1X/S3X drive support for iMacPro1,1",
-                    "Enabled": False,
-                    "ExecutablePath": "Contents/MacOS/IOS3XeFamily",
-                    "MaxKernel": "",
-                    "MinKernel": "23.0.0",
-                    "PlistPath": "Contents/Info.plist",
-                }
-            )
-        cfg["Kernel"]["Add"] = new_kernel_add
+        optional_entries = [
+            {
+                "Arch": "x86_64",
+                "BundlePath": "IOS3XeFamily.kext",
+                "Comment": "Restore S1X/S3X drive support for iMacPro1,1",
+                "Enabled": False,
+                "ExecutablePath": "Contents/MacOS/IOS3XeFamily",
+                "MaxKernel": "",
+                "MinKernel": "23.0.0",
+                "PlistPath": "Contents/Info.plist",
+            },
+            {
+                "Arch": "x86_64",
+                "BundlePath": "T2WLANInjector.kext",
+                "Comment": "SSV-safe T2 BCM4355 Wi-Fi PCI matching (MacBookAir8,1 / MacBookAir8,2)",
+                "Enabled": False,
+                "ExecutablePath": "",
+                "MaxKernel": "",
+                "MinKernel": "25.0.0",
+                "PlistPath": "Contents/Info.plist",
+            },
+            {
+                "Arch": "x86_64",
+                "BundlePath": "T2WLANHashstore.kext",
+                "Comment": "SSV-safe T2 BCM4355 Wi-Fi SHA-256 hashstore (MacBookAir8,1 / MacBookAir8,2)",
+                "Enabled": False,
+                "ExecutablePath": "Contents/MacOS/T2WLANHashstore",
+                "MaxKernel": "",
+                "MinKernel": "25.0.0",
+                "PlistPath": "Contents/Info.plist",
+            },
+        ]
+        existing_bundles = {k.get("BundlePath") for k in cfg["Kernel"]["Add"]}
+        for entry in optional_entries:
+            if entry["BundlePath"] not in existing_bundles:
+                cfg["Kernel"]["Add"].append(entry)
         plistlib.dump(cfg, config_plist.open("wb"), sort_keys=False)
 
         with tempfile.TemporaryDirectory() as stage_tmp:
@@ -297,6 +316,14 @@ def build_tahoe_test_efi(
             imacpro_plist = overrides_dir / "iMacPro1.1-config.plist"
             plistlib.dump(imacpro_cfg, imacpro_plist.open("wb"), sort_keys=False)
 
+            mba8_cfg = plistlib.loads(plistlib.dumps(cfg, sort_keys=False))
+            mba8_cfg["NVRAM"]["Add"]["4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102"]["OCLP-Model"] = "MacBookAir8,1"
+            for k in mba8_cfg["Kernel"]["Add"]:
+                if k.get("BundlePath") in ("T2WLANInjector.kext", "T2WLANHashstore.kext"):
+                    k["Enabled"] = True
+            mba8_plist = overrides_dir / "MacBookAir8.x-config.plist"
+            plistlib.dump(mba8_cfg, mba8_plist.open("wb"), sort_keys=False)
+
             expected_args = ["-no_compat_check", "msgbuf=1048576", "-t2dbg"]
             _validate_t2_diag_config(
                 c.ocvalidate_path,
@@ -321,8 +348,17 @@ def build_tahoe_test_efi(
                 require_t2tf=True,
                 require_ios3xe=True,
             )
+            _validate_t2_diag_config(
+                c.ocvalidate_path,
+                mba8_plist,
+                "T2-Tahoe-Test MacBookAir8,x override",
+                expected_args,
+                require_t2tf=True,
+                require_t2_wifi=True,
+            )
 
             _copy_if_present(T2TAHOEFIXUP_LICENSE, bundle_root / T2TAHOEFIXUP_LICENSE.name)
+            _copy_if_present(T2WLAN_LICENSE, bundle_root / T2WLAN_LICENSE.name)
             _copy_if_present(readme, bundle_root / readme.name)
             zip_out = out_dir / "T2-Tahoe-Test-EFI.zip"
             _package_zip(bundle_root.parent, zip_out)
@@ -376,6 +412,8 @@ def build_diagnostic_efis(
                 model,
                 ["-no_compat_check", "msgbuf=1048576"],
                 require_gpu_prefs=(model == "MacBookPro15,1"),
+                require_t2tf=True,
+                require_t2_wifi=(model in t2_wifi_data.T2_DROPPED_WIFI_VERIFIED_MODELS),
             )
 
             asset_model = model.replace(",", ".")
@@ -384,6 +422,9 @@ def build_diagnostic_efis(
                 bundle_root = Path(stage_tmp) / f"{asset_model}-Diag-EFI"
                 bundle_root.mkdir()
                 shutil.copytree(c.opencore_release_folder / "EFI", bundle_root / "EFI")
+                _copy_if_present(T2TAHOEFIXUP_LICENSE, bundle_root / T2TAHOEFIXUP_LICENSE.name)
+                if model in t2_wifi_data.T2_DROPPED_WIFI_VERIFIED_MODELS:
+                    _copy_if_present(T2WLAN_LICENSE, bundle_root / T2WLAN_LICENSE.name)
                 _copy_if_present(readme, bundle_root / readme.name)
                 _package_zip(bundle_root.parent, out_dir / zip_name)
             print(f"Built & validated: {out_dir / zip_name}")
@@ -400,7 +441,7 @@ def main() -> int:
         "--out",
         type=Path,
         default=Path(__file__).resolve().parent / "dist",
-        help="Output directory for volunteer ZIP archives and collector script",
+        help="Output directory for volunteer ZIP archives",
     )
     parser.add_argument(
         "--models",
@@ -420,6 +461,7 @@ def main() -> int:
         help="Skip building T2-Tahoe-Test-EFI.zip",
     )
     args = parser.parse_args()
+    utilities.disable_cls()
     build_diagnostic_efis(
         args.out,
         args.models,

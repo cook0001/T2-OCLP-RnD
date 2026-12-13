@@ -132,7 +132,11 @@ class BuildGraphicsAudio:
         Primarily for Mac Pros and systems with Nvidia Maxwell/Pascal GPUs
         """
 
-        if self.constants.allow_oc_everywhere is False and self.constants.serial_settings != "None":
+        if (
+            self.constants.allow_oc_everywhere is False
+            and self.constants.serial_settings != "None"
+            and not utilities.is_t2_mac(self.model, self.constants)
+        ):
             if not support.BuildSupport(self.model, self.constants, self.config).get_kext_by_bundle_path("WhateverGreen.kext")["Enabled"] is True:
                 support.BuildSupport(self.model, self.constants, self.config).enable_kext("WhateverGreen.kext", self.constants.whatevergreen_version, self.constants.whatevergreen_path)
 

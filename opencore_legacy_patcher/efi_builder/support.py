@@ -101,6 +101,34 @@ class BuildSupport:
         kext["Enabled"] = True
 
 
+    def enable_t2tahoefixup(self) -> None:
+        """
+        Enable T2TahoeFixup.kext (Darwin 25 / macOS Tahoe+) from the bundled release archive.
+        """
+        self.enable_kext(
+            "T2TahoeFixup.kext",
+            self.constants.t2tahoefixup_version,
+            self.constants.t2tahoefixup_path,
+        )
+
+
+    def enable_t2_wifi_kexts(self) -> None:
+        """
+        Enable SSV-safe T2 Broadcom Wi-Fi companion kexts (T2WLANInjector + T2WLANHashstore)
+        with MinKernel=25.0.0 from payloads/Kexts/T2/.
+        """
+        self.enable_kext(
+            "T2WLANInjector.kext",
+            self.constants.t2wlan_injector_version,
+            self.constants.t2wlan_injector_path,
+        )
+        self.enable_kext(
+            "T2WLANHashstore.kext",
+            self.constants.t2wlan_hashstore_version,
+            self.constants.t2wlan_hashstore_path,
+        )
+
+
     def sign_files(self) -> None:
         """
         Signs files for on OpenCorePkg's Vault system

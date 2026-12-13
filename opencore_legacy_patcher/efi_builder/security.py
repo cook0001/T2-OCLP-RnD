@@ -84,14 +84,21 @@ class BuildSecurity:
             # Ref: https://pewpewthespells.com/blog/blocking_code_injection_on_ios_and_os_x.html
             support.BuildSupport(self.model, self.constants, self.config).enable_kext("CSLVFixup.kext", self.constants.cslvfixup_version, self.constants.cslvfixup_path)
 
-        if self.constants.secure_status is False:
+        is_t2 = utilities.is_t2_mac(self.model, self.constants)
+        if is_t2 or self.constants.secure_status is False:
             logging.info("- Disabling SecureBootModel")
             self.config["Misc"]["Security"]["SecureBootModel"] = "Disabled"
+            if is_t2:
+                self.config["Misc"]["Security"]["DmgLoading"] = "Any"
+                self.config["Misc"]["Security"]["ApECID"] = 0
 
             model_info = smbios_data.smbios_dictionary.get(self.model, {})
             if (
-                model_info.get("SecureBootModel") is not None
-                and model_info.get("Max OS Supported", os_data.os_data.max_os) < os_data.os_data.tahoe
+                utilities.is_unsupported_t2_mac(self.model)
+                or (
+                    model_info.get("SecureBootModel") is not None
+                    and model_info.get("Max OS Supported", os_data.os_data.max_os) < os_data.os_data.tahoe
+                )
             ):
                 # Tahoe removed per-model OS.dmg.root_hash.<model>ap.im4m manifests for
                 # 2018-2019 T2 Macs (e.g. j174ap on Macmini8,1). boot.efi reads HardwareModel

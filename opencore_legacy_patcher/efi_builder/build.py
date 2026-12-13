@@ -67,6 +67,21 @@ class BuildOpenCore:
         support.BuildSupport(self.model, self.constants, self.config).enable_kext("Lilu.kext", self.constants.lilu_version, self.constants.lilu_path)
         self.config["Kernel"]["Quirks"]["DisableLinkeditJettison"] = True
 
+        # Preserve Apple T2 hardware invariants: native SMBIOS/DataHub pass-through by default,
+        # intact AppleVTD IOMMU for SEPM/BCE/Audio/ANS2 DMA, and T2-safe Booter quirks.
+        if utilities.is_t2_mac(self.model, self.constants):
+            self.config["Booter"]["Quirks"]["ProtectSecureBoot"] = True
+            self.config["Booter"]["Quirks"]["ForceBooterSignature"] = True
+            self.config["Kernel"]["Quirks"]["DisableIoMapper"] = False
+            self.config["Kernel"]["Quirks"]["DisableIoMapperMapping"] = False
+            self.config["Kernel"]["Quirks"]["PanicNoKextDump"] = True
+            self.config["Kernel"]["Quirks"]["CustomSMBIOSGuid"] = False
+            self.config["PlatformInfo"]["Automatic"] = False
+            self.config["PlatformInfo"]["UpdateSMBIOS"] = False
+            self.config["PlatformInfo"]["UpdateDataHub"] = False
+            self.config["PlatformInfo"]["UpdateNVRAM"] = False
+            self.config["UEFI"]["ProtocolOverrides"]["DataHub"] = False
+
         # macOS Sequoia support for Lilu plugins
         self.config["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"]["boot-args"] += " -lilubetaall"
 

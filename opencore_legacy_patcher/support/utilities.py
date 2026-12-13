@@ -27,9 +27,26 @@ from .. import constants
 from ..detections import ioreg
 
 from ..datasets import (
+    model_array,
     os_data,
     sip_data
 )
+
+
+def is_t2_mac(model: str, constants_obj=None) -> bool:
+    """Return True if model (or the live host when building locally) has an Apple T2 chip."""
+    if model in model_array.T2Macs:
+        return True
+    if constants_obj is not None and not getattr(constants_obj, "custom_model", None):
+        computer = getattr(constants_obj, "computer", None)
+        if computer is not None and getattr(computer, "t2_chip", False):
+            return True
+    return False
+
+
+def is_unsupported_t2_mac(model: str) -> bool:
+    """Return True if model is an Apple T2 Mac dropped from macOS 26 Tahoe."""
+    return model in model_array.T2TahoeDroppedMacs
 
 
 def hexswap(input_hex: str):
@@ -1081,6 +1098,11 @@ def check_cli_args():
     parser.add_argument("--prepare_for_update", help="Prepares host for macOS update, ex. clean /Library/Extensions", action="store_true", required=False)
     parser.add_argument("--cache_os", help="Caches patcher files (ex. KDKs) for incoming OS in Preflight.plist", action="store_true", required=False)
 
+    # T2 SSV-safe Wi-Fi firmware staging args
+    parser.add_argument("--stage_t2_wifi", help="Stage verified local pre-Tahoe donor Wi-Fi firmware into /usr/local/share/firmware/wifi (SSV-safe)", action="store_true", required=False)
+    parser.add_argument("--t2_wifi_source", action="store", help="Explicit pre-Tahoe volume or firmware folder for --stage_t2_wifi", required=False)
+    parser.add_argument("--t2_wifi_target", action="store", help="Target macOS volume root for --stage_t2_wifi (default /)", required=False)
+
     # validation args
     parser.add_argument("--validate", help="Runs Validation Tests for CI", action="store_true", required=False)
 
@@ -1113,7 +1135,8 @@ def check_cli_args():
         args.ocpbp or
         args.target_vol or
         args.unpatch_target_vol or
-        args.sync_esp
+        args.sync_esp or
+        args.stage_t2_wifi
     ):
         return None
     else:

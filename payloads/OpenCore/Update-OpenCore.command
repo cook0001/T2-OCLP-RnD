@@ -83,11 +83,13 @@ UNUSED_TOOLS = [
     "TpmInfo.efi",
     "ListPartitions.efi",
     "FontTester.efi",
+    "SlingKicker.efi",
 ]
 
 IMPORTANT_UTILITIES = [
     "macserial",
     "ocvalidate",
+    "disklabel",
 ]
 
 

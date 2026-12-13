@@ -9,7 +9,7 @@ from .. import support
 from ... import constants
 
 from ...datasets import smbios_data
-from ...support import utilities
+from ...support import t2_wifi_firmware, utilities
 from ...detections import device_probe
 
 
@@ -39,6 +39,7 @@ class BuildWirelessNetworking:
             self._on_model()
         else:
             self._prebuilt_assumption()
+        self._t2_wifi_handling()
         self._wowl_handling()
 
 
@@ -121,6 +122,37 @@ class BuildWirelessNetworking:
             support.BuildSupport(self.model, self.constants, self.config).get_kext_by_bundle_path("IO80211FamilyLegacy.kext/Contents/PlugIns/AirPortBrcmNIC.kext")["Enabled"] = True
             support.BuildSupport(self.model, self.constants, self.config).enable_kext("AirPortBrcmNIC-Tahoe.kext", self.constants.airport_brcmnic_tahoe_version, self.constants.airport_brcmnic_tahoe_path)
             support.BuildSupport(self.model, self.constants, self.config).get_item_by_kv(self.config["Kernel"]["Block"], "Identifier", "com.apple.iokit.IOSkywalkFamily")["Enabled"] = True
+
+
+    def _t2_wifi_handling(self) -> None:
+        """
+        SSV-safe T2 Broadcom Wi-Fi support for Tahoe-dropped chipsets.
+
+        Enables T2WLANInjector.kext + T2WLANHashstore.kext (MinKernel 25.0.0) for
+        hardware-verified dropped models (BCM4355: MacBookAir8,1 / MacBookAir8,2).
+        User-owned donor firmware is staged into /usr/local/share/firmware/wifi/
+        without touching the sealed system volume.
+        """
+        spec = t2_wifi_firmware.get_model_wifi_spec(self.model)
+        if spec is None:
+            return
+
+        chip, _, verified = spec
+        if not verified:
+            logging.info(
+                f"- Skipping SSV-safe T2 Wi-Fi kexts for {self.model} ({chip}): "
+                "verified donor SHA-256 digests are not yet populated in T2WLANHashstore v1.1.8"
+            )
+            return
+
+        if not self.constants.custom_model:
+            hardware_ok, hardware_message = t2_wifi_firmware.check_host_hardware(self.model, self.computer)
+            if not hardware_ok:
+                logging.info(f"- Skipping SSV-safe T2 Wi-Fi kexts: {hardware_message}")
+                return
+
+        logging.info(f"- Enabling SSV-safe T2 Wi-Fi kexts for {self.model} ({chip}, Tahoe MinKernel 25.0.0)")
+        support.BuildSupport(self.model, self.constants, self.config).enable_t2_wifi_kexts()
 
 
     def _wowl_handling(self) -> None:

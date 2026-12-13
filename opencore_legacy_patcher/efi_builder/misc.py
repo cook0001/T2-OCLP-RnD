@@ -12,7 +12,7 @@ from . import support, usb_map
 
 from .. import constants
 
-from ..support import generate_smbios
+from ..support import generate_smbios, utilities
 from ..detections import device_probe
 
 from ..datasets import (
@@ -55,6 +55,7 @@ xw
         self._cpu_friend_handling()
         self._general_oc_handling()
         self._t1_handling()
+        self._t2_handling()
 
 
     def _feature_unlock_handling(self) -> None:
@@ -81,6 +82,12 @@ xw
         """
         RestrictEvents Handler
         """
+        if utilities.is_t2_mac(self.model, self.constants):
+            # Never inject RestrictEvents on T2 Macs: T2TahoeFixup hooks kern.hv_vmm_present
+            # directly on Tahoe, so loading both kexts conflicts. Keep EFICheckDisabler.
+            logging.info("- Skipping RestrictEvents on T2 Mac (using T2TahoeFixup on Tahoe)")
+            support.BuildSupport(self.model, self.constants, self.config).enable_kext("EFICheckDisabler.kext", "", self.constants.efi_disabler_path)
+            return
 
         block_args = ",".join(self._re_generate_block_arguments())
         patch_args = ",".join(self._re_generate_patch_arguments())
@@ -392,3 +399,62 @@ xw
         support.BuildSupport(self.model, self.constants, self.config).enable_kext("AppleKeyStore-Tahoe.kext", self.constants.t1_key_store_tahoe_version, self.constants.t1_key_store_tahoe_path)
         support.BuildSupport(self.model, self.constants, self.config).enable_kext("AppleCredentialManager.kext", self.constants.t1_credential_version, self.constants.t1_credential_path)
         support.BuildSupport(self.model, self.constants, self.config).enable_kext("KernelRelayHost.kext", self.constants.kernel_relay_version, self.constants.kernel_relay_path)
+
+    def _append_boot_args(self, args: list[str]) -> bool:
+        apple_nvram = self.config["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"]
+        existing = apple_nvram.get("boot-args", "").split()
+        missing = [arg for arg in dict.fromkeys(args) if arg not in existing]
+        if missing:
+            apple_nvram["boot-args"] = (apple_nvram.get("boot-args", "") + " " + " ".join(missing)).strip()
+        return bool(missing)
+
+    def _t2_handling(self) -> None:
+        """
+        Apple T2 Security Chip Handler
+        """
+        if not utilities.is_t2_mac(self.model, self.constants):
+            return
+
+        logging.info(f"- Applying Apple T2 configuration for {self.model}")
+        builder = support.BuildSupport(self.model, self.constants, self.config)
+        apple_nvram_uuid = "7C436110-AB2A-4BBB-A880-FE41995C9F82"
+
+        # Inject T2TahoeFixup.kext (MinKernel=25.0.0) on Tahoe-dropped T2 Macs.
+        if utilities.is_unsupported_t2_mac(self.model):
+            builder.enable_t2tahoefixup()
+            self._append_boot_args(["-no_compat_check"])
+
+        # Preserve native Intel/AMD drivers and AppleGraphicsDevicePolicy on authentic-SMBIOS
+        # T2 builds: omit WhateverGreen.kext, igfxonln=1, and agdpmod unless SMBIOS spoofing
+        # is explicitly enabled without AGDP-Override.kext.
+        will_spoof_smbios = (
+            self.constants.serial_settings != "None"
+            and (self.constants.allow_oc_everywhere is False or self.constants.allow_native_spoofs is True)
+        )
+        has_agdp_override = any(
+            k.get("BundlePath") == "AGDP-Override.kext" and k.get("Enabled") is True
+            for k in self.config.get("Kernel", {}).get("Add", [])
+        )
+        if will_spoof_smbios and not has_agdp_override:
+            builder.enable_kext("WhateverGreen.kext", self.constants.whatevergreen_version, self.constants.whatevergreen_path)
+            if self.constants.custom_model:
+                has_navi_dgpu = (
+                    device_probe.AMD.Archs.Navi
+                    in smbios_data.smbios_dictionary.get(self.model, {}).get("Stock GPUs", [])
+                )
+            else:
+                probed_gpus = [self.computer.dgpu, *(getattr(self.computer, "gpus", None) or [])]
+                has_navi_dgpu = any(
+                    getattr(gpu, "arch", None) == device_probe.AMD.Archs.Navi for gpu in probed_gpus if gpu
+                )
+            agdpmod = "pikera" if has_navi_dgpu else "vit9696"
+            self._append_boot_args([f"agdpmod={agdpmod}"])
+
+        # Never write read-only 4D1EDE05-...:BridgeOSHardwareModel to NVRAM flash (rejected
+        # with Security Violation on T2 UEFI; T2TahoeFixup serves target identity in memory).
+        # Scrub any stale legacy 7C436110-...:BridgeOSHardwareModel entry on boot.
+        nvram_delete = self.config.setdefault("NVRAM", {}).setdefault("Delete", {})
+        apple_delete = nvram_delete.setdefault(apple_nvram_uuid, [])
+        for key in ("boot-args", "BridgeOSHardwareModel"):
+            if key not in apple_delete:
+                apple_delete.append(key)
