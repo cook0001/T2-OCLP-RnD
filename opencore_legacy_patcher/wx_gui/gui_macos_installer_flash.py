@@ -443,11 +443,12 @@ class macOSInstallerFlashPanel(wx.Panel):
             host_is_hackintosh = bool(getattr(self.constants, "host_is_hackintosh", False))
             if (
                 (not self.constants.custom_model and host_is_hackintosh)
+                or not utilities.is_t2_mac(target_model, self.constants)
                 or (target_model not in model_array.SupportedSMBIOS and not self.constants.allow_oc_everywhere)
             ):
                 self._msgbox(
                     f"Cannot build an OCPBP USB for unsupported Target Model '{target_model}'.\n\n"
-                    "Open Settings and select your target Mac model under Target Model before creating an OCPBP USB.",
+                    "This release supports Apple T2 Intel Macs only. Open Settings and select a T2 Mac model under Target Model before creating an OCPBP USB.",
                     "Target Model Required",
                     wx.OK | wx.ICON_WARNING,
                 )

@@ -146,8 +146,10 @@ class GenerateDefaults:
             # Real T2 Macs under OpenCore must keep SecureBootModel=Disabled (ApECID=0)
             # with Startup Security Utility set to No Security so AppleImage4 selects
             # __chip_cryptex1_boot_x86_void without clobbering native HardwareModel.
+            # Keep native SMBIOS pass-through by default (including MacPro7,1 with socketed GPUs).
             # T2TahoeFixup handles Tahoe kern.hv_vmm_present spoofing directly, so do
             # not force RestrictEvents VMM alongside it.
+            self.constants.serial_settings = "None"
             self.constants.secure_status = False
             self.constants.force_vmm = False
             return

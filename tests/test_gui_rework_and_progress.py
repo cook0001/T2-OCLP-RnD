@@ -553,16 +553,22 @@ class GuiLifecycleAndReworkTests(unittest.TestCase):
     def test_home_panel_status_summary_host_vs_override_and_opencore(self) -> None:
         hp = gui_main_menu.HomePanel.__new__(gui_main_menu.HomePanel)
         c = constants.Constants()
-        c.detected_os_version = "12.7.6"
-        c.detected_os_build = "21H1320"
+        c.detected_os_version = "15.5"
+        c.detected_os_build = "24F74"
         c.custom_model = None
-        c.computer = types.SimpleNamespace(real_model="Macmini7,1", opencore_version="1.0.6")
+        c.computer = types.SimpleNamespace(real_model="Macmini8,1", opencore_version="1.0.9")
         hp.constants = c
-        self.assertEqual(hp._format_status_summary(), "macOS 12.7.6 (21H1320) • Host Model • OpenCore 1.0.6")
+        self.assertEqual(hp._format_status_summary(), "macOS 15.5 (24F74) • Host Model • OpenCore 1.0.9")
 
-        c.custom_model = "MacPro6,1"
+        c.computer = types.SimpleNamespace(real_model="Macmini7,1", opencore_version="1.0.9")
+        self.assertEqual(
+            hp._format_status_summary(),
+            "macOS 15.5 (24F74) • Non-T2 Host (Select T2 Target Model in Settings) • OpenCore 1.0.9",
+        )
+
+        c.custom_model = "MacBookPro15,1"
         c.computer.opencore_version = None
-        self.assertEqual(hp._format_status_summary(), "macOS 12.7.6 (21H1320) • Target Override (Host: Macmini7,1) • Native Boot")
+        self.assertEqual(hp._format_status_summary(), "macOS 15.5 (24F74) • Target Override (Host: Macmini7,1) • Native Boot")
 
     def test_flash_panel_autopkg_uses_resolver_local_staging_and_chunked_copy(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -70,12 +70,15 @@ class arguments:
 
         if getattr(self.args, "model", None) and not self.args.build:
             requested_model = self.args.model
+            if not utilities.is_t2_mac(requested_model):
+                logging.error(utilities.t2_only_unsupported_message(requested_model))
+                sys.exit(1)
             if (
                 requested_model not in model_array.SupportedSMBIOS
                 and not getattr(self.args, "support_all", False)
                 and not self.constants.allow_oc_everywhere
             ):
-                logging.error(f"Unsupported custom model: {requested_model}")
+                logging.error(f"Native T2 model {requested_model} requires --support_all to override.")
                 sys.exit(1)
             self.constants.custom_model = requested_model
             defaults.GenerateDefaults(
@@ -202,6 +205,9 @@ class arguments:
         """
         target_vol = self.args.target_vol
         model = self.constants.custom_model or self.constants.computer.real_model
+        if not utilities.is_t2_mac(model, self.constants):
+            logging.error(utilities.t2_only_unsupported_message(model))
+            sys.exit(1)
         interactive_tty = bool(sys.stdin is not None and sys.stdin.isatty())
         interactive = bool(getattr(self.args, "interactive_unlock", False) or interactive_tty)
         logging.info(f"Starting offline OCPBP target volume patching for: {target_vol}")
@@ -227,6 +233,9 @@ class arguments:
         """
         target_vol = self.args.unpatch_target_vol
         model = self.constants.custom_model or self.constants.computer.real_model
+        if not utilities.is_t2_mac(model, self.constants):
+            logging.error(utilities.t2_only_unsupported_message(model))
+            sys.exit(1)
         interactive = bool(
             getattr(self.args, "interactive_unlock", False)
             or (sys.stdin is not None and sys.stdin.isatty())
@@ -298,11 +307,15 @@ class arguments:
         """
         Start root volume patching
         """
+        model = self.constants.custom_model or self.constants.computer.real_model
+        if not utilities.is_t2_mac(model, self.constants):
+            logging.error(utilities.t2_only_unsupported_message(model))
+            sys.exit(1)
 
         logging.info("Set System Volume patching")
         if "Library/InstallerSandboxes/" in str(self.constants.payload_path):
             logging.info("- Running from Installer Sandbox, blocking OS updaters")
-            thread = threading.Thread(target=sys_patch.PatchSysVolume(self.constants.custom_model or self.constants.computer.real_model, self.constants, None).start_patch)
+            thread = threading.Thread(target=sys_patch.PatchSysVolume(model, self.constants, None).start_patch)
             thread.start()
             while thread.is_alive():
                 utilities.block_os_updaters()
@@ -310,7 +323,7 @@ class arguments:
         else:
             interactive_tty = bool(sys.stdin is not None and sys.stdin.isatty())
             sys_patch.PatchSysVolume(
-                self.constants.custom_model or self.constants.computer.real_model,
+                model,
                 self.constants,
                 None,
                 pending_update_prompt=self._prompt_clear_pending_update if interactive_tty else None,
@@ -321,14 +334,22 @@ class arguments:
         """
         Start root volume unpatching
         """
+        model = self.constants.custom_model or self.constants.computer.real_model
+        if not utilities.is_t2_mac(model, self.constants):
+            logging.error(utilities.t2_only_unsupported_message(model))
+            sys.exit(1)
         logging.info("Set System Volume unpatching")
-        sys_patch.PatchSysVolume(self.constants.custom_model or self.constants.computer.real_model, self.constants, None).start_unpatch()
+        sys_patch.PatchSysVolume(model, self.constants, None).start_unpatch()
 
 
     def _sys_patch_auto_handler(self) -> None:
         """
         Start root volume auto patching
         """
+        model = self.constants.custom_model or self.constants.computer.real_model
+        if not utilities.is_t2_mac(model, self.constants):
+            logging.error(utilities.t2_only_unsupported_message(model))
+            sys.exit(1)
 
         logging.info("Set Auto patching")
         from ..sys_patch.auto_patcher.start import StartAutomaticPatching
@@ -398,21 +419,37 @@ class arguments:
         """
         logging.info("Set OpenCore Build")
 
+        allow_native = bool(self.args.support_all or self.constants.allow_oc_everywhere)
         if self.args.model:
-            if self.args.model:
-                logging.info(f"- Using custom model: {self.args.model}")
-                self.constants.custom_model = self.args.model
-                defaults.GenerateDefaults(self.constants.custom_model, False, self.constants)
-            elif self.constants.computer.real_model not in model_array.SupportedSMBIOS and self.constants.allow_oc_everywhere is False:
-                logging.info(
-                    """Your model is not supported by this patcher for running unsupported OSes!"
-
-If you plan to create the USB for another machine, please select the "Change Model" option in the menu."""
+            target_model = self.args.model
+            if not utilities.is_t2_mac(target_model):
+                logging.error(utilities.t2_only_unsupported_message(target_model))
+                sys.exit(1)
+            if target_model not in model_array.SupportedSMBIOS and not allow_native:
+                logging.error(
+                    f"Model '{target_model}' natively supports macOS Tahoe. "
+                    "Pass --support_all to build an OpenCore config for a natively supported T2 Mac."
                 )
                 sys.exit(1)
-            else:
-                logging.info(f"- Using detected model: {self.constants.computer.real_model}")
-                defaults.GenerateDefaults(self.constants.custom_model, True, self.constants)
+            logging.info(f"- Using custom model: {target_model}")
+            self.constants.custom_model = target_model
+            defaults.GenerateDefaults(target_model, False, self.constants)
+        else:
+            target_model = self.constants.computer.real_model
+            if not utilities.is_t2_mac(target_model, self.constants):
+                logging.error(
+                    f"{utilities.t2_only_unsupported_message(target_model)}\n"
+                    "To build an OpenCore EFI for an external T2 Mac from this host, pass --model <T2Model>."
+                )
+                sys.exit(1)
+            if target_model not in model_array.SupportedSMBIOS and not allow_native:
+                logging.error(
+                    f"Your T2 Mac ({target_model}) natively supports macOS Tahoe. "
+                    "Pass --support_all to build for a native T2 Mac, or --model <T2Model> for a dropped T2 Mac."
+                )
+                sys.exit(1)
+            logging.info(f"- Using detected model: {target_model}")
+            defaults.GenerateDefaults(target_model, True, self.constants)
 
         if self.args.verbose:
             logging.info("- Set verbose configuration")

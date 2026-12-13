@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Optional
 
 from .. import constants
+from ..support import utilities
 from ..sys_patch.patchsets import HardwarePatchsetDetection, HardwarePatchsetValidation
 from ..wx_gui import gui_support, gui_strings
 
@@ -41,6 +42,18 @@ class SysPatchDisplayPanel(wx.Panel):
         self.Layout()
 
     def start(self) -> None:
+        host_model = self.constants.computer.real_model
+        if not utilities.is_t2_mac(host_model, self.constants):
+            logging.error(utilities.t2_only_unsupported_message(host_model))
+            wx.MessageBox(
+                utilities.t2_only_unsupported_message(host_model),
+                "Unsupported Mac Model",
+                wx.OK | wx.ICON_WARNING,
+                parent=self.app,
+            )
+            self.app.go_home()
+            return
+
         self._set_step(
             gui_support.IndeterminateProgressPanel(
                 self,

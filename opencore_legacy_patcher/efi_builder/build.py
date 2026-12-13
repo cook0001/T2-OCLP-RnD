@@ -57,6 +57,9 @@ class BuildOpenCore:
         Build EFI folder
         """
 
+        if not utilities.is_t2_mac(self.model, self.constants):
+            raise ValueError(utilities.t2_only_unsupported_message(self.model))
+
         utilities.cls()
         logging.info(f"Building Configuration {'for external' if self.constants.custom_model else 'on model'}: {self.model}")
 

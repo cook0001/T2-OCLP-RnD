@@ -16,7 +16,7 @@ from html import escape
 from io import BytesIO
 
 from .. import constants
-from ..support import global_settings, updates
+from ..support import global_settings, updates, utilities
 from ..datasets import os_data, css_data
 from ..wx_gui import gui_support, gui_strings, gui_download
 
@@ -161,8 +161,10 @@ class HomePanel(wx.Panel):
             parts.append(f"macOS {os_ver} ({os_build})" if os_build else f"macOS {os_ver}")
         if self.constants.custom_model:
             parts.append(f"Target Override (Host: {self.constants.computer.real_model})")
-        else:
+        elif utilities.is_t2_mac(self.constants.computer.real_model, self.constants):
             parts.append("Host Model")
+        else:
+            parts.append("Non-T2 Host (Select T2 Target Model in Settings)")
         oc_ver = getattr(self.constants.computer, "opencore_version", None)
         if oc_ver:
             parts.append(f"OpenCore {oc_ver}")
@@ -178,7 +180,8 @@ class HomePanel(wx.Panel):
         if self.build_button is not None:
             self.build_button.Enable(gui_support.CheckProperties(self.constants).host_can_build())
         if self.patch_button is not None:
-            self.patch_button.Enable(self.constants.detected_os >= os_data.os_data.big_sur)
+            host_is_t2 = utilities.is_t2_mac(self.constants.computer.real_model, self.constants)
+            self.patch_button.Enable(self.constants.detected_os >= os_data.os_data.big_sur and host_is_t2)
         self.Layout()
 
     def set_available_update(self, info: dict = None) -> None:

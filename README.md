@@ -1,12 +1,13 @@
 > [!IMPORTANT]
-> **T2 Mac Support R&D (`cook0001/T2-OCLP-RnD` / `rd/2018-mac-support`):** This repository ([t2oclp.patchcraft.dev](https://t2oclp.patchcraft.dev/)) is an **independent, unofficial R&D fork** of [dortania/OpenCore-Legacy-Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher) focused on macOS Tahoe support for Tahoe-dropped Intel T2 Macs (`iMacPro1,1`, `MacBookAir8,1/8,2/9,1`, `MacBookPro15,1–15,4`, `MacBookPro16,3`, `Macmini8,1`).
-> This fork and its maintainer (Daniel Cook / `@cook0001`, PatchCraft) are independent and **not affiliated with, endorsed by, sponsored by, or supported by Dortania, Dhinak G, Mykola Grymalyuk, or Apple Inc.**
+> **Apple T2 Macs Only (`cook0001/T2-OCLP-RnD` / `rd/2018-mac-support`):** This repository ([t2oclp.patchcraft.dev](https://t2oclp.patchcraft.dev/)) is an **independent, unofficial R&D fork** of [dortania/OpenCore-Legacy-Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher) restricted strictly to **Intel Macs with the Apple T2 Security Chip** (`iMacPro1,1`, `MacBookAir8,1/8,2/9,1`, `MacBookPro15,1–15,4`, `MacBookPro16,3`, `Macmini8,1`). For non-T2 Macs (2007-2019), use [cook0001/OpenCore-Legacy-Patcher](https://github.com/cook0001/OpenCore-Legacy-Patcher) or upstream [dortania/OpenCore-Legacy-Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher).
+> This fork and its maintainer (Daniel Cook / `@cook0001`, PatchCraft) are independent and **not affiliated with, endorsed by, sponsored by, or supported by Dortania, Dhinak G, Mykola Grymalyuk, Acidanthera, or Apple Inc.**
 >
+> * **Supported T2 Models**: [docs/MODELS.md](./docs/MODELS.md)
 > * **T2 Volunteer Kit & EFI Guide**: [t2-volunteer-kit/README.md](./t2-volunteer-kit/README.md)
 > * **Diagnostics App & Recovery Collector**: [PatchCraft Diagnostics](https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest) (`PatchCraft Diagnostics.app` + standalone `Collect-PatchCraft-Diagnostics.command`)
 > * **Bug reports & T2 R&D data**: [Collection Thread (Issue #1)](https://github.com/cook0001/T2-OCLP-RnD/issues/1) | [Issues](https://github.com/cook0001/T2-OCLP-RnD/issues) (do not ask Dortania or official upstream support channels for support with this fork)
 > * **Official upstream releases & docs**: [dortania/OpenCore-Legacy-Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher)
-> * **Attribution ([BSD 4-Clause](./LICENSE.txt))**: *This product includes software developed by Dortania and OpenCore Legacy Patcher contributors.*
+> * **Attribution & Licenses ([BSD 4-Clause](./LICENSE.txt) / [THIRD-PARTY-NOTICES.txt](./THIRD-PARTY-NOTICES.txt) / [docs/LICENSE.md](./docs/LICENSE.md))**: *This product includes software developed by Dortania and OpenCore Legacy Patcher contributors.*
 > * **Open source & transparency**: All source code is public and inspectable (see [SOURCE.md](./SOURCE.md)).
 
 <div align="center">
@@ -54,9 +55,9 @@ Note 2: Currently, OpenCore Legacy Patcher officially supports patching to run m
 | Host OS (running the app) | OS X 10.10 Yosemite or newer (`macOS 10.12 Sierra` or newer recommended for downloading installers and building OpenCore) |
 | Host OS (creating USB installers) | OS X 10.10+ for Big Sur and Monterey; OS X 10.11 El Capitan+ for Ventura; macOS 10.13 High Sierra+ for Sonoma, Sequoia, and Tahoe (Apple `createinstallmedia` limits) |
 | Host OS (post-install root patching) | macOS 11 Big Sur or newer booted on the target Intel Mac, or offline from macOS Recovery using the OCPBP USB variant |
-| Host CPU architecture | Universal2 (`x86_64` + `arm64`); Intel and Apple Silicon Macs can build external EFIs and USB installers for Intel targets |
-| Target macOS (patching) | macOS 11 Big Sur, 12 Monterey, 13 Ventura, 14 Sonoma, 15 Sequoia, and 26 Tahoe (clean installs and upgrades only) |
-| Target Mac hardware | Supported 2008 (Penryn) and newer Intel Macs listed in [Supported Models](./docs/MODELS.md); PowerPC and Apple Silicon Macs cannot be patched |
+| Host CPU architecture | Universal2 (`x86_64` + `arm64`); Intel and Apple Silicon Macs can run the app to build external EFIs and USB installers targeting supported Apple T2 Macs |
+| Target macOS | macOS 26 Tahoe on Tahoe-dropped Apple T2 Intel Macs (with SIP enabled and APFS SSV sealed) |
+| Target Mac hardware | Apple T2 Intel Macs only, listed in [Supported Models](./docs/MODELS.md) (`iMacPro1,1`, `MacBookAir8,1/8,2/9,1`, `MacBookPro15,1-15,4`, `MacBookPro16,3`, `Macmini8,1`); non-T2 Macs are blocked in this release (use [cook0001/OpenCore-Legacy-Patcher](https://github.com/cook0001/OpenCore-Legacy-Patcher)) |
 | Target RAM | 3 GB minimum for macOS Sonoma and newer (4 GB+ recommended; 2 GB Macs cannot install or boot Sonoma+) |
 | Host free disk space | At least 2x installer size (~30-35 GB free for Sequoia/Tahoe, ~25-30 GB for Big Sur-Sonoma) to download and extract `InstallAssistant.pkg` |
 | USB flash drive | 32 GB or larger recommended for Sonoma, Sequoia, and Tahoe, and required for 3-partition OCPBP Recovery USBs (16 GB may fit Big Sur-Ventura) |
@@ -144,6 +145,12 @@ This branch integrates the open-source Apple T2 Tahoe boot stack into OpenCore L
 * **Hardware T2 invariants**: `SecureBootModel = Disabled`, `DmgLoading = Any`, `ApECID = 0`, `DisableIoMapper = False`, `DisableIoMapperMapping = False`, native SMBIOS/DataHub pass-through (`UEFI -> ProtocolOverrides -> DataHub = False`), native `AppleGraphicsDevicePolicy` and Intel/AMD drivers (omitting `WhateverGreen.kext`, `igfxonln=1`, and `agdpmod` on authentic-SMBIOS builds), and no read-only `BridgeOSHardwareModel` NVRAM flash writes
 * **SSV-safe `BCM4355` Wi-Fi (`MacBookAir8,1`, `MacBookAir8,2`)**: injects `T2WLANInjector 1.1.8` + `T2WLANHashstore 1.1.8` (`MinKernel = 25.0.0`) and provides `--stage_t2_wifi` to verify and stage local pre-Tahoe donor firmware into `/usr/local/share/firmware/wifi/C-4355__s-C1/` without modifying `/System` (`BCM4377b` on `MacBookPro15,4`, `MacBookPro16,3`, `MacBookAir9,1` remains pending donor hash verification)
 * **Read-only T2 pre-flight gate**: checks `AppleSecureBootPolicy == 0x00`, `apple-coprocessor-version == 0x20000`, `bridgeOS` train, `AppleVTD`, `BOSUpdateStarted`, and `AppleFailedBootPolicy` before building OpenCore on a T2 Mac
+
+## Licenses & Third-Party Notices
+
+This repository is licensed under the [BSD 4-Clause License](./LICENSE.txt) (upstream Copyright (c) 2020-2025 Dhinak G, Mykola Grymalyuk, and individual contributors; fork modifications Copyright (c) 2026 Daniel Cook).
+
+Bundled third-party components (`OpenCorePkg 1.0.9`, `Lilu 1.7.2`, `T2TahoeFixup 1.1.8`, `T2WLANInjector 1.1.8`, `T2WLANHashstore 1.1.8`, `BlueToolFixup` / `BrcmPatchRAM`, `NVMeFix 1.1.3-PMFix`, `SimpleMSR`, `OpenSSL 3.1.3`, `GNU strings`, `wxPython`, and additional kexts/drivers/Python libraries) remain under their respective licenses. Complete verbatim notices are provided in [THIRD-PARTY-NOTICES.txt](./THIRD-PARTY-NOTICES.txt) and summarized in [docs/LICENSE.md](./docs/LICENSE.md), and are packaged inside every distributed `.app`, `.pkg`, standalone `ocpbp` bundle, and T2 volunteer EFI archive.
 
 ## Credits
 

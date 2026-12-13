@@ -44,38 +44,13 @@ class PatcherValidation:
         self.constants.validate = True
 
         self.valid_dumps = [
-            example_data.MacBookPro.MacBookPro92_Stock,
-            example_data.MacBookPro.MacBookPro111_Stock,
-            example_data.MacBookPro.MacBookPro133_Stock,
-
-            example_data.Macmini.Macmini52_Stock,
-            example_data.Macmini.Macmini61_Stock,
-            example_data.Macmini.Macmini71_Stock,
-
-            example_data.iMac.iMac81_Stock,
-            example_data.iMac.iMac112_Stock,
-            example_data.iMac.iMac122_Upgraded,
-            example_data.iMac.iMac122_Upgraded_Nvidia,
-            example_data.iMac.iMac151_Stock,
-
-            example_data.MacPro.MacPro31_Stock,
-            example_data.MacPro.MacPro31_Upgrade,
-            example_data.MacPro.MacPro31_Modern_AMD,
-            example_data.MacPro.MacPro31_Modern_Kepler,
-            example_data.MacPro.MacPro41_Upgrade,
-            example_data.MacPro.MacPro41_Modern_AMD,
-            example_data.MacPro.MacPro41_51__Flashed_Modern_AMD,
-            example_data.MacPro.MacPro41_51_Flashed_NVIDIA_WEB_DRIVERS,
-            example_data.MacPro.MacPro61_Stock,
-            example_data.MacPro.MacPro61_NVMe_Upgrade,
-        ]
-
-        self.valid_dumps_native = [
             example_data.MacBookAir.MacBookAir81_Stock,
-            example_data.MacBookPro.MacBookPro141_SSD_Upgrade,
             example_data.MacBookPro.MacBookPro151_Stock,
             example_data.MacBookPro.MacBookPro152_Stock,
             example_data.Macmini.Macmini81_Stock,
+        ]
+
+        self.valid_dumps_native = [
             example_data.iMac.iMac201_Stock,
         ]
 
@@ -330,7 +305,12 @@ class PatcherValidation:
         Validates build modules
         """
 
-        # First run is with default settings
+        # First run uses clean T2 defaults regardless of host hardware
+        self.constants.sip_status = True
+        self.constants.secure_status = False
+        self.constants.disable_cs_lv = False
+        self.constants.disable_amfi = False
+        self.constants.serial_settings = "None"
         self._build_prebuilt()
         self._build_dumps()
 

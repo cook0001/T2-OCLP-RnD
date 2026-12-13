@@ -28,6 +28,7 @@ DEFAULT_T2WLAN_INJECTOR_ZIP = _DEFAULT_CONSTANTS.t2wlan_injector_path
 DEFAULT_T2WLAN_HASHSTORE_ZIP = _DEFAULT_CONSTANTS.t2wlan_hashstore_path
 T2TAHOEFIXUP_LICENSE = Path(__file__).resolve().parent / "LICENSE-T2TahoeFixup.txt"
 T2WLAN_LICENSE = Path(__file__).resolve().parent / "LICENSE-T2WLAN.txt"
+EFI_THIRD_PARTY_NOTICES = Path(__file__).resolve().parent / "THIRD-PARTY-NOTICES-EFI.txt"
 
 
 def _copy_if_present(src: Path, dst: Path) -> None:
@@ -357,6 +358,7 @@ def build_tahoe_test_efi(
                 require_t2_wifi=True,
             )
 
+            _copy_if_present(EFI_THIRD_PARTY_NOTICES, bundle_root / "THIRD-PARTY-NOTICES.txt")
             _copy_if_present(T2TAHOEFIXUP_LICENSE, bundle_root / T2TAHOEFIXUP_LICENSE.name)
             _copy_if_present(T2WLAN_LICENSE, bundle_root / T2WLAN_LICENSE.name)
             _copy_if_present(readme, bundle_root / readme.name)
@@ -422,6 +424,7 @@ def build_diagnostic_efis(
                 bundle_root = Path(stage_tmp) / f"{asset_model}-Diag-EFI"
                 bundle_root.mkdir()
                 shutil.copytree(c.opencore_release_folder / "EFI", bundle_root / "EFI")
+                _copy_if_present(EFI_THIRD_PARTY_NOTICES, bundle_root / "THIRD-PARTY-NOTICES.txt")
                 _copy_if_present(T2TAHOEFIXUP_LICENSE, bundle_root / T2TAHOEFIXUP_LICENSE.name)
                 if model in t2_wifi_data.T2_DROPPED_WIFI_VERIFIED_MODELS:
                     _copy_if_present(T2WLAN_LICENSE, bundle_root / T2WLAN_LICENSE.name)

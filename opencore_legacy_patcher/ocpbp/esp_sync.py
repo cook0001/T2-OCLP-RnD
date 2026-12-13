@@ -527,6 +527,8 @@ class ESPSyncManager:
         selected_model = model or self.constants.custom_model or host_model
         if not selected_model:
             raise RuntimeError("Unable to determine Mac model for OpenCore build.")
+        if not utilities.is_t2_mac(selected_model, self.constants):
+            raise ValueError(utilities.t2_only_unsupported_message(selected_model))
         if selected_model not in model_array.SupportedSMBIOS and not self.constants.allow_oc_everywhere:
             raise ValueError(f"Unsupported SMBIOS model for OpenCore build: {selected_model}")
 

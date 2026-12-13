@@ -263,6 +263,9 @@ class OCPBPTerminalUI:
         model = self.constants.custom_model or (
             self.constants.computer.real_model if self.constants.computer else ""
         )
+        if not utilities.is_t2_mac(model, self.constants):
+            self._say(f"[ERROR] {utilities.t2_only_unsupported_message(model)}")
+            return False
         op_name = "unpatch" if unpatch else "root patch"
         self._say(f"Starting offline {op_name} for '{target.volume_name}' ({target_ref})...")
 
@@ -424,16 +427,18 @@ class OCPBPTerminalUI:
                 except Exception as exc:
                     self._say(f"[ERROR] {exc}")
         elif opt == "2":
-            new_model = self._ask("Enter Mac model (e.g. MacPro6,1) or 'clear' to use host model: ")
+            new_model = self._ask("Enter T2 Mac model (e.g. MacBookPro15,1) or 'clear' to use host model: ")
             if new_model.lower() == "clear":
                 self.constants.custom_model = None
                 self._say("[OK] Cleared custom model override.")
             elif new_model:
-                if new_model in model_array.SupportedSMBIOS or self.constants.allow_oc_everywhere:
+                if not utilities.is_t2_mac(new_model):
+                    self._say(f"[ERROR] {utilities.t2_only_unsupported_message(new_model)}")
+                elif new_model in model_array.SupportedSMBIOS or self.constants.allow_oc_everywhere:
                     self.constants.custom_model = new_model
                     self._say(f"[OK] Custom Target Model set to {new_model}")
                 else:
-                    self._say(f"[ERROR] Unrecognized SMBIOS model: {new_model}")
+                    self._say(f"[ERROR] Native T2 model {new_model} requires allow_oc_everywhere.")
 
     def action_reboot(self) -> bool:
         confirm = self._ask("Reboot the machine now? [y/N]: ")

@@ -10,7 +10,7 @@ import traceback
 
 from .. import constants
 from ..efi_builder import build
-from ..support import t2_preflight
+from ..support import t2_preflight, utilities
 from ..wx_gui import gui_support, gui_strings
 
 
@@ -52,6 +52,22 @@ class BuildPanel(wx.Panel):
 
             target_model = self.constants.custom_model or self.constants.computer.real_model
             host_model = self.constants.computer.real_model
+            if not utilities.is_t2_mac(target_model, self.constants):
+                msg = utilities.t2_only_unsupported_message(target_model)
+                logging.error(msg)
+                err_dlg = wx.MessageDialog(
+                    self.app,
+                    f"{msg}\n\nOpen Settings to select an Apple T2 Target Model for an external build.",
+                    "Unsupported Mac Model",
+                    wx.OK | wx.ICON_ERROR,
+                )
+                try:
+                    err_dlg.ShowModal()
+                finally:
+                    err_dlg.Destroy()
+                self.log_panel.finish(enable_primary=False)
+                return
+
             if not self.constants.validate:
                 preflight = t2_preflight.run_t2_preflight(target_model, host_model)
                 if preflight.blocked:

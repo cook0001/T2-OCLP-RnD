@@ -20,6 +20,7 @@ from . import gui_about, gui_strings
 from .. import constants
 
 from ..detections import device_probe
+from ..support import utilities
 
 from ..datasets import (
     model_array,
@@ -180,11 +181,17 @@ class CheckProperties:
 
     def host_can_build(self):
         """
-        Check if host supports building OpenCore configs
+        Check if host (or custom target model) is an Apple T2 Mac eligible for building OpenCore configs
         """
         if self.constants.custom_model:
-            return True
+            if not utilities.is_t2_mac(self.constants.custom_model):
+                return False
+            if self.constants.custom_model in model_array.SupportedSMBIOS:
+                return True
+            return bool(self.constants.allow_oc_everywhere)
         if self.constants.host_is_hackintosh is True:
+            return False
+        if not utilities.is_t2_mac(self.constants.computer.real_model, self.constants):
             return False
         if self.constants.allow_oc_everywhere is True:
             return True

@@ -211,7 +211,7 @@ INSTALLER = {
 SETTINGS = {
     "title": "Settings",
     "target_model": "Target Model",
-    "target_model_desc": "Overrides the Mac model used for builds.",
+    "target_model_desc": "Overrides the Apple T2 Mac model used for builds.",
     "reset_btn": "Reset Settings",
     "rebuild_btn": "Rebuild OpenCore",
     "reset_confirm_title": "Reset Settings?",

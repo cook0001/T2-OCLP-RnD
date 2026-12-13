@@ -94,7 +94,10 @@ class SettingsPanel(wx.Panel):
         self.model_choice = wx.Choice(self, choices=model_array.SupportedSMBIOS + ["Host Model"], size=(160, -1))
         self.model_choice.SetFont(gui_support.font_factory(13, wx.FONTWEIGHT_NORMAL))
         selection = self.constants.custom_model if self.constants.custom_model else "Host Model"
-        self.model_choice.SetSelection(self.model_choice.FindString(selection))
+        sel_idx = self.model_choice.FindString(selection)
+        if sel_idx == wx.NOT_FOUND:
+            sel_idx = self.model_choice.FindString("Host Model")
+        self.model_choice.SetSelection(sel_idx)
         self.model_choice.Bind(wx.EVT_CHOICE, self.on_model_choice)
         model_bar.Add(self.model_choice, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 12)
 
@@ -261,7 +264,10 @@ class SettingsPanel(wx.Panel):
         return "Partial"
 
     def _settings_schema(self) -> dict:
-        models = [m for m in smbios_data.smbios_dictionary if "_" not in m and " " not in m and smbios_data.smbios_dictionary[m]["Board ID"] is not None]
+        models = [
+            m for m in model_array.T2Macs
+            if m in smbios_data.smbios_dictionary and smbios_data.smbios_dictionary[m]["Board ID"] is not None
+        ]
         socketed_imac_models = ["iMac9,1", "iMac10,1", "iMac11,1", "iMac11,2", "iMac11,3", "iMac12,1", "iMac12,2"]
         socketed_gpu_models = socketed_imac_models + ["MacPro3,1", "MacPro4,1", "MacPro5,1", "Xserve2,1", "Xserve3,1"]
         target_model = self.constants.custom_model or self.constants.computer.real_model
@@ -273,10 +279,10 @@ class SettingsPanel(wx.Panel):
                     "type": "checkbox",
                     "value": self.constants.allow_oc_everywhere,
                     "variable": "allow_oc_everywhere",
-                    "description": ["Allow OpenCore to be installed on natively supported Macs."],
+                    "description": ["Allow OpenCore to be installed on natively supported Apple T2 Macs."],
                     "warning": (
-                        "This option should only be used if your Mac natively supports the OSes you wish to run.\n\n"
-                        "If running an unsupported OS, this option will break booting. Only toggle for enabling features on a native Mac.\n\n"
+                        "This option should only be used if your Apple T2 Mac natively supports the OSes you wish to run.\n\n"
+                        "If running an unsupported OS, this option will break booting. Only toggle for enabling features on a native T2 Mac.\n\n"
                         "Are you certain you want to continue?"
                     ),
                 },

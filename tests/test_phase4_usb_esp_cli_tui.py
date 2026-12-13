@@ -64,7 +64,7 @@ class Phase4CLITests(unittest.TestCase):
             assets_dir = Path(tmp) / "OCPBP"
             assets_dir.mkdir()
             gconst = constants.Constants()
-            gconst.computer = types.SimpleNamespace(real_model="MacPro6,1")
+            gconst.computer = types.SimpleNamespace(real_model="Macmini8,1")
             gconst.ocpbp_volume_mount = assets_dir
 
             patcher_instance = mock.Mock()
@@ -281,7 +281,7 @@ class Phase4ESPSyncTests(unittest.TestCase):
 
     def test_sync_internal_esp_rebuild_enforces_flags_and_installs(self):
         gconst = constants.Constants()
-        gconst.computer = types.SimpleNamespace(real_model="MacPro6,1", gpus=[], wifi=None, oclp_sys_signed=False)
+        gconst.computer = types.SimpleNamespace(real_model="Macmini8,1", gpus=[], wifi=None, oclp_sys_signed=False)
         gconst.booted_oc_disk = "disk4s1"
 
         installed_target = []
@@ -324,7 +324,7 @@ class Phase4ESPSyncTests(unittest.TestCase):
             mock.patch("opencore_legacy_patcher.ocpbp.esp_sync.defaults.GenerateDefaults"),
             mock.patch("opencore_legacy_patcher.ocpbp.esp_sync.build.BuildOpenCore", side_effect=_fake_build),
         ):
-            res = esp_sync.ESPSyncManager(gconst).sync_internal_esp(model="MacPro6,1", mode="rebuild")
+            res = esp_sync.ESPSyncManager(gconst).sync_internal_esp(model="Macmini8,1", mode="rebuild")
 
         self.assertEqual(res["mode"], "rebuild")
         self.assertEqual(res["esp_partition"], "disk0s1")
@@ -381,7 +381,7 @@ class Phase4TUITests(unittest.TestCase):
             (assets_dir / "Universal-Binaries.dmg").write_bytes(b"dmg")
 
             gconst = constants.Constants()
-            gconst.computer = types.SimpleNamespace(real_model="MacPro6,1")
+            gconst.computer = types.SimpleNamespace(real_model="Macmini8,1")
             gconst.recovery_status = True
             gconst.offline_assets_dir = assets_dir
 
@@ -912,10 +912,10 @@ class TestWindowsESPInstallSafeguards(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             gconst = constants.Constants()
             gconst.current_path = Path(tmp)
-            gconst.custom_model = "MacBookPro9,2"
+            gconst.custom_model = "MacBookPro15,1"
             gconst.validate = False
 
-            build.BuildOpenCore("MacBookPro9,2", gconst)
+            build.BuildOpenCore("MacBookPro15,1", gconst)
             with Path(gconst.plist_path).open("rb") as handle:
                 cfg = plistlib.load(handle)
 

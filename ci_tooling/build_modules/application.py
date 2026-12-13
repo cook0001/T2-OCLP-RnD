@@ -194,6 +194,14 @@ class GenerateApplication:
             stdout=subprocess.PIPE, stderr=subprocess.PIPE
         )
 
+        for notice_file in ("LICENSE.txt", "THIRD-PARTY-NOTICES.txt"):
+            src_notice = Path(notice_file)
+            if src_notice.is_file():
+                subprocess_wrapper.run_and_verify(
+                    generate_copy_arguments(str(src_notice), self._application_output / "Contents/Resources/"),
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                )
+
         dst_ocpbp = self._application_output / "Contents" / "MacOS" / "ocpbp"
         if self._include_ocpbp:
             ocpbp_binary = Path("./dist/ocpbp")
@@ -282,6 +290,14 @@ class GenerateHeadlessApplication:
                 generate_copy_arguments(str(payloads_src), str(target / "payloads")),
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE
             )
+
+        for notice_file in ("LICENSE.txt", "THIRD-PARTY-NOTICES.txt"):
+            src_notice = Path(notice_file)
+            if src_notice.is_file():
+                subprocess_wrapper.run_and_verify(
+                    generate_copy_arguments(str(src_notice), str(target / src_notice.name)),
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                )
 
         return target
 

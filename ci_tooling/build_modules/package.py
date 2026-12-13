@@ -43,17 +43,19 @@ class GeneratePackage:
         _welcome += "# Overview\n"
         if self._include_ocpbp:
             _welcome += (
-                f"This package will install the OpenCore Legacy Patcher application (v{c.patcher_version}) "
+                f"This package will install the T2-OCLP-RnD build of OpenCore Legacy Patcher (v{c.patcher_version}) "
                 f"with OpenCore Post-Boot Patcher (OCPBP v{c.ocpbp_version}) offline Recovery support on your system."
             )
         else:
-            _welcome += f"This package will install the OpenCore Legacy Patcher application (v{c.patcher_version}) on your system."
+            _welcome += f"This package will install the T2-OCLP-RnD build of OpenCore Legacy Patcher (v{c.patcher_version}) on your system."
 
+        _welcome += "\n\nThis release supports **Apple T2 Intel Macs only** (`iMacPro1,1`, `MacBookAir8,1/8,2/9,1`, `MacBookPro15,1-15,4`, `MacBookPro16,3`, `Macmini8,1`). For non-T2 Macs, use [cook0001/OpenCore-Legacy-Patcher](https://github.com/cook0001/OpenCore-Legacy-Patcher)."
         _welcome += "\n\nAdditionally, a shortcut for OpenCore Legacy Patcher will be added in the '/Applications' folder."
         _welcome += "\n\nThis package will not 'Build and Install OpenCore' or install any 'Root Patches' on your machine. If required, you can run OpenCore Legacy Patcher to install any patches you may need."
         if self._include_ocpbp:
             _welcome += f"\n\nFor offline Recovery workflow instructions, see the [OCPBP guide]({c.ocpbp_docs_link})."
-        _welcome += f"\n\nFor more information on OpenCore Legacy Patcher usage, see our [documentation]({c.guide_link}) and [GitHub repository]({c.repo_link})."
+        _welcome += f"\n\nFor more information, see our [documentation]({c.guide_link}) and [GitHub repository]({c.repo_link})."
+        _welcome += "\n\n*This product includes software developed by Dortania and OpenCore Legacy Patcher contributors. Independent fork maintained by Daniel Cook (cook0001); not affiliated with Dortania or Apple Inc.*"
         _welcome += "\n\n"
 
         _welcome += "## Files Installed"
@@ -88,6 +90,26 @@ class GeneratePackage:
         _welcome += f"[OpenCore Legacy Patcher GitHub Release]({c.repo_link})"
 
         return _welcome
+
+
+    def _generate_pkg_license(self) -> str:
+        license_path = Path("LICENSE.txt")
+        license_body = license_path.read_text(encoding="utf-8").strip() if license_path.is_file() else ""
+        return (
+            "# OpenCore Legacy Patcher (T2-OCLP-RnD) License\n\n"
+            "This product includes software developed by Dortania and OpenCore Legacy Patcher contributors.\n\n"
+            f"{license_body}\n\n"
+            "## Third-Party Software Notices\n\n"
+            "This distribution bundles third-party open-source and binary components under their respective licenses, "
+            "including OpenCorePkg 1.0.9 (BSD 3-Clause), Lilu 1.7.2 (BSD 3-Clause), T2TahoeFixup 1.1.8 (BSD 3-Clause), "
+            "T2WLANInjector & T2WLANHashstore 1.1.8 (BSD 3-Clause), BlueToolFixup / BrcmPatchRAM (GNU GPL v2.0), "
+            "NVMeFix 1.1.3-PMFix (BSD 3-Clause + GNU GPL v2.0), SimpleMSR (BSD 2-Clause), OpenSSL 3.1.3 (Apache-2.0), "
+            "GNU Binutils 2.41 strings (GNU GPL v3.0-or-later), wxPython / wxWidgets (wxWindows Library Licence 3.1), "
+            "and additional Python and hardware support components.\n\n"
+            "Full verbatim third-party license texts are installed at "
+            "`/Library/Application Support/Dortania/OpenCore-Patcher.app/Contents/Resources/THIRD-PARTY-NOTICES.txt` "
+            "and published in `THIRD-PARTY-NOTICES.txt` at https://github.com/cook0001/T2-OCLP-RnD.\n"
+        )
 
 
     def generate(self) -> None:
@@ -133,6 +155,7 @@ class GeneratePackage:
             pkg_file_structure=self._files,
             pkg_title=installer_title,
             pkg_welcome=self._generate_installer_welcome(),
+            pkg_license=self._generate_pkg_license(),
         ).build() is True
 
         autopkg_name = "AutoPkg-Assets-OCPBP.pkg" if self._include_ocpbp else "AutoPkg-Assets.pkg"

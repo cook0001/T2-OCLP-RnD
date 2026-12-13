@@ -577,6 +577,7 @@ class PendingUpdateUIAndCLITests(unittest.TestCase):
 
     def test_cli_sys_patch_passes_prompt_only_on_tty(self):
         c = _make_constants()
+        c.computer = types.SimpleNamespace(real_model="Macmini8,1")
         c.payload_path = Path("/Applications/OpenCore-Patcher.app/Contents/Resources/payloads")
         args_obj = argparse.Namespace(
             validate=False,
@@ -613,6 +614,7 @@ class PendingUpdateUIAndCLITests(unittest.TestCase):
 
     def test_ocpbp_tui_prompts_for_pending_update_and_reports_reboot_needed(self):
         c = _make_constants()
+        c.computer = types.SimpleNamespace(real_model="Macmini8,1")
         target = types.SimpleNamespace(
             volume_name="Macintosh HD",
             system_identifier="disk3s1",

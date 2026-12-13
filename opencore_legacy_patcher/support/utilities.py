@@ -49,6 +49,16 @@ def is_unsupported_t2_mac(model: str) -> bool:
     return model in model_array.T2TahoeDroppedMacs
 
 
+def t2_only_unsupported_message(model: str) -> str:
+    """Return a consistent error message when a non-T2 model is targeted in this T2-only release."""
+    supported = ", ".join(model_array.T2TahoeDroppedMacs)
+    return (
+        f"Model '{model}' is not an Apple T2 Mac. "
+        f"This T2-OCLP-RnD release only supports Apple T2 Intel Macs ({supported}). "
+        "For non-T2 Macs, use https://github.com/cook0001/OpenCore-Legacy-Patcher."
+    )
+
+
 def hexswap(input_hex: str):
     hex_pairs = [input_hex[i : i + 2] for i in range(0, len(input_hex), 2)]
     hex_rev = hex_pairs[::-1]

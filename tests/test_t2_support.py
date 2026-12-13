@@ -58,6 +58,7 @@ def _build_efi_for_test(
         c.custom_serial_number = custom_sn
         c.custom_board_serial_number = custom_mlb
 
+    utilities.disable_cls()
     build.BuildOpenCore(model, c)
     plist_path = c.plist_path
     cfg = plistlib.loads(plist_path.read_bytes())
@@ -68,6 +69,7 @@ class T2ModelAndDefaultsTests(unittest.TestCase):
     def test_t2_model_lists_and_supported_smbios(self) -> None:
         self.assertEqual(len(model_array.T2Macs), 16)
         self.assertEqual(len(model_array.T2TahoeDroppedMacs), 10)
+        self.assertEqual(set(model_array.SupportedSMBIOS), set(model_array.T2TahoeDroppedMacs))
         for model in model_array.T2TahoeDroppedMacs:
             self.assertIn(model, model_array.T2Macs)
             self.assertIn(model, model_array.SupportedSMBIOS)
@@ -77,9 +79,12 @@ class T2ModelAndDefaultsTests(unittest.TestCase):
         for native_t2 in ("MacBookPro16,1", "MacBookPro16,2", "MacBookPro16,4", "iMac20,1", "iMac20,2", "MacPro7,1"):
             self.assertTrue(utilities.is_t2_mac(native_t2))
             self.assertFalse(utilities.is_unsupported_t2_mac(native_t2))
+            self.assertNotIn(native_t2, model_array.SupportedSMBIOS)
 
-        self.assertFalse(utilities.is_t2_mac("iMac19,1"))
-        self.assertFalse(utilities.is_unsupported_t2_mac("iMac19,1"))
+        for non_t2 in ("iMac19,1", "MacPro6,1", "MacBookPro14,3", "Mac15,3"):
+            self.assertFalse(utilities.is_t2_mac(non_t2))
+            self.assertFalse(utilities.is_unsupported_t2_mac(non_t2))
+            self.assertNotIn(non_t2, model_array.SupportedSMBIOS)
 
     def test_defaults_preserve_sip_and_disable_secure_boot_model_on_t2(self) -> None:
         for model in model_array.T2Macs:
@@ -89,6 +94,80 @@ class T2ModelAndDefaultsTests(unittest.TestCase):
             self.assertTrue(c.sip_status, msg=f"T2 model {model} should preserve SIP/SSV by default")
             self.assertFalse(c.secure_status, msg=f"T2 model {model} must disable OpenCore SecureBootModel")
             self.assertFalse(c.force_vmm, msg=f"T2 model {model} must not force RestrictEvents VMM")
+            self.assertEqual(c.serial_settings, "None", msg=f"T2 model {model} must keep native SMBIOS by default")
+
+    def test_t2_only_gating_blocks_non_t2_across_builder_cli_esp_and_gui(self) -> None:
+        import argparse
+        from opencore_legacy_patcher.ocpbp import esp_sync
+        from opencore_legacy_patcher.support import arguments
+        from opencore_legacy_patcher.wx_gui import gui_support
+
+        # 1) BuildOpenCore rejects non-T2 models
+        for bad_model in ("iMac19,1", "MacPro6,1", "MacBookPro14,1", "Mac15,3"):
+            with tempfile.TemporaryDirectory() as tmp:
+                c = constants.Constants()
+                c.current_path = Path(tmp)
+                c.custom_model = bad_model
+                with self.assertRaises(ValueError) as ctx:
+                    build.BuildOpenCore(bad_model, c)
+                self.assertIn("Apple T2", str(ctx.exception))
+
+        # 2) ESPSyncManager rejects non-T2 models even with allow_oc_everywhere=True
+        gconst = constants.Constants()
+        gconst.allow_oc_everywhere = True
+        gconst.computer = types.SimpleNamespace(real_model="MacPro6,1")
+        with mock.patch.object(esp_sync.ESPSyncManager, "discover_esp_targets", return_value=[]):
+            with self.assertRaises(ValueError) as ctx:
+                esp_sync.ESPSyncManager(gconst).sync_internal_esp(esp_partition="disk0s1", model="MacPro6,1", mode="rebuild")
+            self.assertIn("Apple T2", str(ctx.exception))
+
+        # 3) CLI --build rejects non-T2 model even when --support_all is passed
+        cli_c = constants.Constants()
+        cli_c.computer = types.SimpleNamespace(real_model="Mac15,3")
+        build_args = argparse.Namespace(
+            validate=False,
+            ocpbp=False,
+            target_vol=None,
+            unpatch_target_vol=None,
+            sync_esp=False,
+            offline_assets_dir=None,
+            stage_t2_wifi=False,
+            build=True,
+            model="iMac19,1",
+            support_all=True,
+            patch_sys_vol=False,
+            unpatch_sys_vol=False,
+            prepare_for_update=False,
+            cache_os=False,
+            auto_patch=False,
+        )
+        with self.assertRaises(SystemExit) as exit_ctx:
+            arguments.arguments(cli_c, parsed_args=build_args)
+        self.assertEqual(exit_ctx.exception.code, 1)
+
+        # 4) GUI CheckProperties.host_can_build enforces T2-only while allowing external T2 builds from Apple Silicon
+        gui_c = constants.Constants()
+        gui_c.computer = types.SimpleNamespace(real_model="Mac15,3", t2_chip=False)
+        gui_c.custom_model = None
+        gui_c.allow_oc_everywhere = True
+        self.assertFalse(gui_support.CheckProperties(gui_c).host_can_build())
+
+        gui_c.custom_model = "MacBookAir8,1"
+        self.assertTrue(gui_support.CheckProperties(gui_c).host_can_build())
+
+        gui_c.custom_model = "iMac19,1"
+        self.assertFalse(gui_support.CheckProperties(gui_c).host_can_build())
+
+        gui_c.custom_model = None
+        gui_c.allow_oc_everywhere = False
+        gui_c.computer = types.SimpleNamespace(real_model="iMac20,1", t2_chip=True)
+        self.assertFalse(gui_support.CheckProperties(gui_c).host_can_build())
+        gui_c.allow_oc_everywhere = True
+        self.assertTrue(gui_support.CheckProperties(gui_c).host_can_build())
+
+        gui_c.allow_oc_everywhere = False
+        gui_c.computer = types.SimpleNamespace(real_model="Macmini8,1", t2_chip=True)
+        self.assertTrue(gui_support.CheckProperties(gui_c).host_can_build())
 
 
 class T2EFIBuilderTests(unittest.TestCase):
@@ -379,6 +458,55 @@ class T2PreflightTests(unittest.TestCase):
         self.assertIn("t2-volunteer-kit/build_volunteer_kit.py", wf)
         self.assertIn("T2-Tahoe-Test-EFI.zip", wf)
         self.assertIn("*-Diag-EFI.zip", wf)
+
+    def test_licenses_and_third_party_notices_complete_and_packaged(self) -> None:
+        root_lic = (REPO_ROOT / "LICENSE.txt").read_text(encoding="utf-8")
+        self.assertIn("Dhinak G, Mykola Grymalyuk", root_lic)
+        self.assertIn("Daniel Cook (cook0001)", root_lic)
+        self.assertIn("This product includes software developed by Dortania and OpenCore Legacy Patcher contributors.", root_lic)
+
+        notices = (REPO_ROOT / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
+        for token in (
+            "OpenCorePkg 1.0.9",
+            "T2TahoeFixup 1.1.8",
+            "Matteo Iaccarino",
+            "Yan Zhaltkevich",
+            "T2WLANInjector 1.1.8",
+            "T2WLANHashstore 1.1.8",
+            "Lilu 1.7.2",
+            "BlueToolFixup 2.7.2",
+            "NVMeFix 1.1.3-PMFix",
+            "SimpleMSR 1.0.0",
+            "OpenSSL 3.1.3",
+            "GNU Binutils 2.41",
+            "wxPython 4.2.2",
+            "GNU GENERAL PUBLIC LICENSE",
+            "Version 3, 29 June 2007",
+            "Apache License",
+            "WXWINDOWS LIBRARY LICENCE",
+        ):
+            self.assertIn(token, notices, msg=f"Missing {token!r} in THIRD-PARTY-NOTICES.txt")
+
+        efi_notices = (REPO_ROOT / "t2-volunteer-kit/THIRD-PARTY-NOTICES-EFI.txt").read_text(encoding="utf-8")
+        for token in ("OpenCorePkg 1.0.9", "Lilu 1.7.2", "DebugEnhancer 1.1.1", "T2TahoeFixup 1.1.8", "T2WLANInjector 1.1.8"):
+            self.assertIn(token, efi_notices, msg=f"Missing {token!r} in THIRD-PARTY-NOTICES-EFI.txt")
+
+        docs_lic = (REPO_ROOT / "docs/LICENSE.md").read_text(encoding="utf-8")
+        for token in ("THIRD-PARTY-NOTICES.txt", "T2TahoeFixup 1.1.8", "T2WLANInjector 1.1.8", "OpenCorePkg 1.0.9", "BlueToolFixup 2.7.2", "OpenSSL 3.1.3"):
+            self.assertIn(token, docs_lic, msg=f"Missing {token!r} in docs/LICENSE.md")
+
+        spec = (REPO_ROOT / "OpenCore-Patcher-GUI.spec").read_text(encoding="utf-8")
+        self.assertIn("('LICENSE.txt', '.')", spec)
+        self.assertIn("('THIRD-PARTY-NOTICES.txt', '.')", spec)
+
+        app_mod = (REPO_ROOT / "ci_tooling/build_modules/application.py").read_text(encoding="utf-8")
+        self.assertIn("THIRD-PARTY-NOTICES.txt", app_mod)
+
+        pkg_mod = (REPO_ROOT / "ci_tooling/build_modules/package.py").read_text(encoding="utf-8")
+        self.assertIn("pkg_license=", pkg_mod)
+
+        kit_script = (REPO_ROOT / "t2-volunteer-kit/build_volunteer_kit.py").read_text(encoding="utf-8")
+        self.assertIn("THIRD-PARTY-NOTICES-EFI.txt", kit_script)
 
     def test_gui_build_panel_respects_t2_preflight_block_and_warning(self) -> None:
         from opencore_legacy_patcher.wx_gui import gui_build
