@@ -93,7 +93,7 @@ This project is offered on an AS-IS basis, we do not guarantee support for any i
 
 To run the project from source, see here: [Build and run from source](./SOURCE.md)
 
-This repository builds two separate release variants from `rd/2018-mac-support` (alongside the T2 volunteer debug and Tahoe test EFI bundles):
+This repository builds two separate release variants from `rd/2018-mac-support`:
 
 * **Standard OCLP** (`OpenCore-Patcher.pkg`, `OpenCore-Patcher.app.zip`, `AutoPkg-Assets.pkg`): regular OpenCore Legacy Patcher without offline Recovery bundling.
 * **OCPBP-bundled OCLP** (`OpenCore-Patcher-OCPBP.pkg`, `OpenCore-Patcher-OCPBP.app.zip`, `AutoPkg-Assets-OCPBP.pkg`, `ocpbp-macos-universal2.zip`): includes the 3-partition offline Recovery USB creator and standalone headless `ocpbp` CLI/TUI. For the full Recovery workflow guide and OCPBP progress updates, see [ocpbp.patchcraft.dev](https://ocpbp.patchcraft.dev/) and [docs/OCPBP-ARCHITECTURE.md](./docs/OCPBP-ARCHITECTURE.md).

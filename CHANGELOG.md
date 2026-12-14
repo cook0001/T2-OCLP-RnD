@@ -6,6 +6,7 @@
   - Fail closed in `evaluateSecureBootPolicyObject()` whenever `AppleSecureBootPolicy` is absent or unreadable without permanently latching on transient early-boot reads
   - Tighten `matchesProcessTargetList()` so unrelated `com.apple.Mobile*` daemons never match the `ApBoardID` / `BuildManifest` spoof lists
 - Add a prominent warning in [README.md](./README.md) and [t2-volunteer-kit/README.md](./t2-volunteer-kit/README.md) advising users running any version or EFI with `T2TahoeFixup v1.1.8` not to install Safari updates until they update OpenCore to `v1.1.9` and boot with the new kext
+- Streamline OCLP app releases by stopping attachment of standalone `T2-Tahoe-Test-EFI.zip` and `*-Diag-EFI.zip` debug archives (OpenCore Legacy Patcher builds validated model-specific T2 EFIs directly; `t2-volunteer-kit/` remains in the repository for on-demand diagnostic builds)
 
 ## 3.0.0-t2-beta.1 (T2-OCLP-RnD)
 - Scope this beta pre-release strictly to **Apple T2 Intel Macs only**: narrow `SupportedSMBIOS` to the 10 Tahoe-dropped Intel T2 Macs (`iMacPro1,1`, `MacBookAir8,1/8,2/9,1`, `MacBookPro15,1–15,4`, `MacBookPro16,3`, `Macmini8,1`), allow the 6 native T2 Macs only via explicit native override (`--support_all` / "Allow native models"), and block non-T2 models across `BuildOpenCore`, CLI arguments, OCPBP, and GUI while keeping SIP enabled and the APFS SSV sealed by default

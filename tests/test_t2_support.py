@@ -736,12 +736,12 @@ class T2PreflightTests(unittest.TestCase):
         ):
             self.assertNotIn(removed_legacy_key, all_keys, msg=f"Legacy non-T2 setting still shown: {removed_legacy_key}")
 
-    def test_release_workflow_packages_t2_volunteer_kit(self) -> None:
+    def test_release_workflow_omits_standalone_volunteer_efis_and_guards_unsigned_upload(self) -> None:
         wf = (REPO_ROOT / ".github/workflows/build-app-wxpython.yml").read_text(encoding="utf-8")
         self.assertIn("rd/2018-mac-support", wf)
-        self.assertIn("t2-volunteer-kit/build_volunteer_kit.py", wf)
-        self.assertIn("T2-Tahoe-Test-EFI.zip", wf)
-        self.assertIn("*-Diag-EFI.zip", wf)
+        self.assertNotIn("t2-volunteer-kit/build_volunteer_kit.py", wf)
+        self.assertNotIn("T2-Tahoe-Test-EFI.zip", wf)
+        self.assertNotIn("*-Diag-EFI.zip", wf)
         self.assertIn("Skipping GitHub Release upload: Developer ID signing/notarization secrets are not configured", wf)
 
     def test_licenses_and_third_party_notices_complete_and_packaged(self) -> None:
