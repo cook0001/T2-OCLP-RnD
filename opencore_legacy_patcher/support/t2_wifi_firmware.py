@@ -3,7 +3,8 @@ t2_wifi_firmware.py: SSV-safe donor Wi-Fi firmware verification and staging for 
 
 Copies user-owned Apple Broadcom firmware from an existing local pre-Tahoe macOS volume
 (or explicit donor folder) into /usr/local/share/firmware/wifi/<subdir>/ after verifying
-every file's byte length and SHA-256 digest against the manifest in t2_wifi_data.py.
+every file's byte length and SHA-256 digest against a complete verified manifest revision
+in t2_wifi_data.py.
 
 Never modifies /System or /usr/share: APFS Signed System Volume (SSV) and SIP remain intact.
 """
@@ -36,6 +37,7 @@ class FirmwareVerificationResult:
     matched_files: int
     expected_files: int
     errors: tuple[str, ...]
+    revision: str = ""
 
 
 def get_model_wifi_spec(model: str) -> tuple[str, str, bool] | None:
@@ -50,6 +52,25 @@ def get_model_wifi_spec(model: str) -> tuple[str, str, bool] | None:
         chip, subdir = t2_wifi_data.T2_DROPPED_WIFI_PENDING_MODELS[model]
         return chip, subdir, False
     return None
+
+
+def get_verified_host_wifi_spec(computer) -> tuple[str, str, str] | None:
+    """
+    Returns (model, chip_name, firmware_subdir) only when the running Mac is a
+    hardware-verified dropped-Wi-Fi T2 model with the matching Broadcom PCI card.
+    Returns None on all other Macs.
+    """
+    if computer is None or not getattr(computer, "real_model", None):
+        return None
+    model = computer.real_model
+    spec = get_model_wifi_spec(model)
+    if spec is None or not spec[2]:
+        return None
+    chip, subdir, _ = spec
+    hardware_ok, _ = check_host_hardware(model, computer)
+    if not hardware_ok:
+        return None
+    return model, chip, subdir
 
 
 def check_host_hardware(model: str, computer) -> tuple[bool, str]:
@@ -98,13 +119,98 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def get_verified_manifests(subdir: str) -> list[tuple[str, dict[str, tuple[str, int]]]]:
+    """
+    Return all verified (revision_label, manifest) pairs for subdir.
+    Each revision manifest is evaluated atomically; mixed-revision directories are rejected.
+    """
+    revisions: list[tuple[str, dict[str, tuple[str, int]]]] = []
+    rev_map = getattr(t2_wifi_data, "T2_WIFI_VERIFIED_MANIFEST_REVISIONS", {}).get(subdir)
+    if isinstance(rev_map, dict):
+        for rev_name, manifest in rev_map.items():
+            if manifest:
+                revisions.append((rev_name, manifest))
+    legacy = t2_wifi_data.T2_WIFI_VERIFIED_MANIFESTS.get(subdir)
+    if legacy and not any(existing == legacy for _, existing in revisions):
+        revisions.append(("default", legacy))
+    return revisions
+
+
+def _resolve_manifest_by_revision(subdir: str, revision: str) -> dict[str, tuple[str, int]]:
+    for rev_name, manifest in get_verified_manifests(subdir):
+        if rev_name == revision:
+            return manifest
+    raise ValueError(f"Unknown verified manifest revision {revision!r} for {subdir}")
+
+
+def _verify_against_manifest(
+    subdir: str,
+    firmware_dir: Path,
+    resolved_root: Path,
+    revision: str,
+    manifest: dict[str, tuple[str, int]],
+    file_cache: dict[str, tuple[str | None, int, str]],
+) -> FirmwareVerificationResult:
+    matched = 0
+    errors: list[str] = []
+
+    for filename, (expected_sha, expected_size) in sorted(manifest.items()):
+        cached = file_cache.get(filename)
+        if cached is None:
+            candidate = firmware_dir / filename
+            if not candidate.exists():
+                cached = (f"Missing {filename}", 0, "")
+            else:
+                try:
+                    resolved_file = candidate.resolve(strict=True)
+                except OSError as exc:
+                    cached = (f"Unreadable {filename}: {exc}", 0, "")
+                else:
+                    if not _is_within(resolved_file, resolved_root):
+                        cached = (f"Symlink escapes {subdir}: {filename}", 0, "")
+                    elif not resolved_file.is_file():
+                        cached = (f"Not a regular file: {filename}", 0, "")
+                    else:
+                        try:
+                            data = resolved_file.read_bytes()
+                        except OSError as exc:
+                            cached = (f"Read failed for {filename}: {exc}", 0, "")
+                        else:
+                            cached = (None, len(data), _sha256_bytes(data))
+            file_cache[filename] = cached
+
+        read_err, actual_size, digest = cached
+        if read_err is not None:
+            errors.append(read_err)
+            continue
+        if actual_size != expected_size:
+            errors.append(f"Size mismatch for {filename}: got {actual_size}, expected {expected_size}")
+            continue
+        if digest != expected_sha:
+            errors.append(f"SHA-256 mismatch for {filename}: got {digest[:16]}..., expected {expected_sha[:16]}...")
+            continue
+        matched += 1
+
+    ok = not errors and matched == len(manifest)
+    return FirmwareVerificationResult(
+        ok=ok,
+        subdir=subdir,
+        directory=firmware_dir,
+        matched_files=matched,
+        expected_files=len(manifest),
+        errors=tuple(errors),
+        revision=revision if ok else "",
+    )
+
+
 def verify_firmware_dir(subdir: str, firmware_dir: Path) -> FirmwareVerificationResult:
     """
-    Cryptographically verify that firmware_dir contains every file listed in the
-    verified SHA-256 manifest for subdir, rejecting escaping symlinks and mismatches.
+    Cryptographically verify that firmware_dir contains every file listed in one
+    complete verified SHA-256 manifest revision for subdir, rejecting escaping
+    symlinks, mixed revisions, and mismatches.
     """
-    manifest = t2_wifi_data.T2_WIFI_VERIFIED_MANIFESTS.get(subdir)
-    if not manifest:
+    revisions = get_verified_manifests(subdir)
+    if not revisions:
         return FirmwareVerificationResult(
             ok=False,
             subdir=subdir,
@@ -114,13 +220,14 @@ def verify_firmware_dir(subdir: str, firmware_dir: Path) -> FirmwareVerification
             errors=(f"No verified SHA-256 manifest available for {subdir}",),
         )
 
+    primary_len = len(revisions[0][1])
     if not firmware_dir.is_dir():
         return FirmwareVerificationResult(
             ok=False,
             subdir=subdir,
             directory=firmware_dir,
             matched_files=0,
-            expected_files=len(manifest),
+            expected_files=primary_len,
             errors=(f"Directory does not exist: {firmware_dir}",),
         )
 
@@ -132,54 +239,21 @@ def verify_firmware_dir(subdir: str, firmware_dir: Path) -> FirmwareVerification
             subdir=subdir,
             directory=firmware_dir,
             matched_files=0,
-            expected_files=len(manifest),
+            expected_files=primary_len,
             errors=(f"Cannot resolve {firmware_dir}: {exc}",),
         )
 
-    errors: list[str] = []
-    matched = 0
-    for filename, (expected_sha, expected_size) in sorted(manifest.items()):
-        candidate = firmware_dir / filename
-        if not candidate.exists():
-            errors.append(f"Missing {filename}")
-            continue
-        try:
-            resolved_file = candidate.resolve(strict=True)
-        except OSError as exc:
-            errors.append(f"Unreadable {filename}: {exc}")
-            continue
-        if not _is_within(resolved_file, resolved_root):
-            errors.append(f"Symlink escapes {subdir}: {filename}")
-            continue
-        if not resolved_file.is_file():
-            errors.append(f"Not a regular file: {filename}")
-            continue
-        try:
-            stat_size = resolved_file.stat().st_size
-            if stat_size != expected_size:
-                errors.append(f"Size mismatch for {filename}: got {stat_size}, expected {expected_size}")
-                continue
-            data = resolved_file.read_bytes()
-        except OSError as exc:
-            errors.append(f"Read failed for {filename}: {exc}")
-            continue
-        if len(data) != expected_size:
-            errors.append(f"Read size mismatch for {filename}: got {len(data)}, expected {expected_size}")
-            continue
-        digest = _sha256_bytes(data)
-        if digest != expected_sha:
-            errors.append(f"SHA-256 mismatch for {filename}: got {digest[:16]}..., expected {expected_sha[:16]}...")
-            continue
-        matched += 1
+    file_cache: dict[str, tuple[str | None, int, str]] = {}
+    best_failure: FirmwareVerificationResult | None = None
+    for rev_name, manifest in revisions:
+        result = _verify_against_manifest(subdir, firmware_dir, resolved_root, rev_name, manifest, file_cache)
+        if result.ok:
+            return result
+        if best_failure is None or result.matched_files > best_failure.matched_files:
+            best_failure = result
 
-    return FirmwareVerificationResult(
-        ok=not errors and matched == len(manifest),
-        subdir=subdir,
-        directory=firmware_dir,
-        matched_files=matched,
-        expected_files=len(manifest),
-        errors=tuple(errors),
-    )
+    assert best_failure is not None
+    return best_failure
 
 
 def _expand_source_candidates(source: Path, subdir: str) -> list[Path]:
@@ -243,8 +317,8 @@ def find_verified_donor_dir(
     volumes_root: Path = Path("/Volumes"),
 ) -> tuple[Path | None, list[FirmwareVerificationResult]]:
     """
-    Locate the first local donor firmware directory whose contents match the
-    verified SHA-256 manifest for model.
+    Locate the first local donor firmware directory whose contents match a
+    complete verified SHA-256 manifest revision for model.
     """
     spec = get_model_wifi_spec(model)
     if spec is None:
@@ -278,9 +352,15 @@ def resolve_target_root(target_root: Path) -> Path:
 
     data_sibling = resolved.parent / f"{resolved.name} - Data"
     is_system_vol = (resolved / "System/Library/CoreServices/SystemVersion.plist").is_file()
-    if is_system_vol and data_sibling.is_dir():
-        logging.info(f"- Target {resolved} is a sealed System volume; targeting Data volume {data_sibling}")
-        return data_sibling.resolve()
+    if is_system_vol:
+        if data_sibling.is_dir():
+            logging.info(f"- Target {resolved} is a sealed System volume; targeting Data volume {data_sibling}")
+            return data_sibling.resolve()
+        if not os.access(resolved, os.W_OK):
+            raise ValueError(
+                f"{resolved} is a read-only macOS System volume and its Data volume "
+                f"({data_sibling.name}) is not mounted. Mount or select the Data volume directly."
+            )
     return resolved
 
 
@@ -323,20 +403,30 @@ def _validate_dest_parent(target_root: Path, dest_dir: Path) -> None:
                 raise ValueError(f"Destination escapes target root: {current}")
 
 
-def _write_verified_staging_tree(subdir: str, donor_dir: Path, staging_dir: Path) -> int:
+def _write_verified_staging_tree(
+    subdir: str,
+    donor_dir: Path,
+    staging_dir: Path,
+    manifest: dict[str, tuple[str, int]] | None = None,
+) -> int:
     """
     Copy verified manifest files from donor_dir into staging_dir as regular files
     (resolving internal symlinks within donor_dir so /usr/local/share/firmware/wifi
     contains self-contained files with mode 0644) and re-verify every byte written.
     """
-    manifest = t2_wifi_data.T2_WIFI_VERIFIED_MANIFESTS[subdir]
+    if manifest is None:
+        donor_result = verify_firmware_dir(subdir, donor_dir)
+        if not donor_result.ok:
+            raise ValueError(f"Donor verification failed: {'; '.join(donor_result.errors[:5])}")
+        manifest = _resolve_manifest_by_revision(subdir, donor_result.revision)
+
     resolved_donor = donor_dir.resolve(strict=True)
     staging_dir.mkdir(mode=0o755, parents=True, exist_ok=True)
 
     count = 0
     for filename, (expected_sha, expected_size) in sorted(manifest.items()):
         src = (donor_dir / filename).resolve(strict=True)
-        if not _is_within(src, resolved_donor):
+        if not _is_within(src, resolved_donor) or not src.is_file():
             raise ValueError(f"Donor symlink escapes {subdir}: {filename}")
         data = src.read_bytes()
         if len(data) != expected_size or _sha256_bytes(data) != expected_sha:
@@ -375,22 +465,26 @@ def stage_firmware(
         return (
             False,
             f"{model} ({chip}) does not yet have hardware-tested support or verified SHA-256 digests "
-            f"in T2WLANHashstore.kext v1.1.9.",
+            f"in T2WLANHashstore.kext v1.2.0.",
         )
 
     hardware_ok, hardware_message = check_host_hardware(model, computer)
     if not hardware_ok:
         return False, f"Refusing to stage {chip} firmware: {hardware_message}"
 
-    resolved_target = resolve_target_root(target_root)
-    dest_root = resolved_target / LOCAL_WIFI_FIRMWARE_ROOT
-    dest_dir = dest_root / subdir
-    _validate_dest_parent(resolved_target, dest_dir)
+    try:
+        resolved_target = resolve_target_root(target_root)
+        dest_root = resolved_target / LOCAL_WIFI_FIRMWARE_ROOT
+        dest_dir = dest_root / subdir
+        _validate_dest_parent(resolved_target, dest_dir)
+    except (ValueError, OSError) as exc:
+        return False, f"Invalid staging target {target_root}: {exc}"
 
     if explicit_source is None and dest_dir.is_dir():
         existing = verify_firmware_dir(subdir, dest_dir)
         if existing.ok:
-            return True, f"Verified {chip} firmware ({existing.matched_files} files) is already staged at {dest_dir}."
+            rev_suffix = f" ({existing.revision})" if existing.revision and existing.revision != "default" else ""
+            return True, f"Verified {chip} firmware ({existing.matched_files} files{rev_suffix}) is already staged at {dest_dir}."
 
     donor_dir, checked = find_verified_donor_dir(model, explicit_source=explicit_source)
     if donor_dir is None:
@@ -406,47 +500,60 @@ def stage_firmware(
     if donor_dir.resolve(strict=True) == (dest_dir.resolve() if dest_dir.exists() else dest_dir):
         return True, f"Verified {chip} firmware is already staged at {dest_dir}."
 
-    with tempfile.TemporaryDirectory(prefix="oclp-t2-wifi-") as tmp_str:
-        staging_dir = Path(tmp_str) / subdir
-        count = _write_verified_staging_tree(subdir, donor_dir, staging_dir)
+    donor_result = checked[-1] if checked and checked[-1].ok else verify_firmware_dir(subdir, donor_dir)
+    if not donor_result.ok:
+        detail = donor_result.errors[0] if donor_result.errors else "verification failed"
+        return False, f"Verification failed for donor {donor_dir}: {detail}"
 
-        need_privilege = use_root and os.geteuid() != 0
-        if not need_privilege:
-            dest_root.mkdir(mode=0o755, parents=True, exist_ok=True)
-            if dest_dir.exists():
-                shutil.rmtree(dest_dir)
-            shutil.copytree(staging_dir, dest_dir, symlinks=False)
-            for item in dest_dir.iterdir():
-                if item.is_file():
-                    os.chmod(item, 0o644)
-        else:
-            commands = [
-                ["/bin/mkdir", "-p", str(dest_root)],
-                ["/bin/chmod", "0755", str(dest_root)],
-                ["/bin/rm", "-rf", str(dest_dir)],
-                ["/usr/bin/ditto", str(staging_dir), str(dest_dir)],
-                ["/usr/sbin/chown", "-R", "root:wheel", str(dest_dir)],
-                ["/bin/chmod", "0755", str(dest_dir)],
-            ]
-            for cmd in commands:
-                res = subprocess_wrapper.run_as_root(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                if res.returncode != 0:
-                    subprocess_wrapper.log(res)
-                    return False, f"Failed while staging {subdir} into {dest_dir} (command: {cmd[0]})."
+    try:
+        matched_manifest = _resolve_manifest_by_revision(subdir, donor_result.revision)
+        with tempfile.TemporaryDirectory(prefix="oclp-t2-wifi-") as tmp_str:
+            staging_dir = Path(tmp_str) / subdir
+            count = _write_verified_staging_tree(subdir, donor_dir, staging_dir, manifest=matched_manifest)
 
-            for filename in t2_wifi_data.T2_WIFI_VERIFIED_MANIFESTS[subdir]:
-                res = subprocess_wrapper.run_as_root(
-                    ["/bin/chmod", "0644", str(dest_dir / filename)],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                )
-                if res.returncode != 0:
-                    subprocess_wrapper.log(res)
-                    return False, f"Failed setting permissions on {dest_dir / filename}."
+            need_privilege = use_root and os.geteuid() != 0
+            if not need_privilege:
+                dest_root.mkdir(mode=0o755, parents=True, exist_ok=True)
+                if dest_dir.exists() or dest_dir.is_symlink():
+                    if dest_dir.is_symlink() or dest_dir.is_file():
+                        dest_dir.unlink()
+                    else:
+                        shutil.rmtree(dest_dir)
+                shutil.copytree(staging_dir, dest_dir, symlinks=False)
+                for item in dest_dir.iterdir():
+                    if item.is_file():
+                        os.chmod(item, 0o644)
+            else:
+                manifest_files = [str(dest_dir / filename) for filename in sorted(matched_manifest)]
+                commands: list[list[str]] = []
+                if not dest_root.is_dir():
+                    commands.append(["/bin/mkdir", "-p", str(dest_root)])
+                    commands.append(["/bin/chmod", "0755", str(dest_root)])
+                if dest_dir.exists() or dest_dir.is_symlink():
+                    commands.append(["/bin/rm", "-rf", str(dest_dir)])
+                commands.extend([
+                    ["/bin/cp", "-R", str(staging_dir), str(dest_dir)],
+                    ["/usr/sbin/chown", "-R", "root:wheel", str(dest_dir)],
+                    ["/bin/chmod", "0755", str(dest_dir)],
+                    ["/bin/chmod", "0644", *manifest_files],
+                ])
+                for cmd in commands:
+                    res = subprocess_wrapper.run_as_root(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                    if res.returncode != 0:
+                        subprocess_wrapper.log(res)
+                        raw_out = res.stdout
+                        if isinstance(raw_out, bytes):
+                            raw_out = raw_out.decode(errors="replace")
+                        if raw_out and "User canceled" in raw_out:
+                            return False, "Administrator authorization was canceled; firmware was not staged."
+                        return False, f"Failed while staging {subdir} into {dest_dir} (command: {cmd[0]})."
+    except (ValueError, OSError) as exc:
+        return False, f"Failed while staging {subdir} into {dest_dir}: {exc}"
 
     post_dest = verify_firmware_dir(subdir, dest_dir)
     if not post_dest.ok:
         return False, f"Post-stage verification failed for {dest_dir}: {'; '.join(post_dest.errors[:5])}"
 
-    logging.info(f"Staged and verified {count} {chip} firmware files to {dest_dir}")
-    return True, f"Staged and verified {count} {chip} firmware files from {donor_dir} to {dest_dir} (SSV untouched)."
+    rev_suffix = f" ({post_dest.revision})" if post_dest.revision and post_dest.revision != "default" else ""
+    logging.info(f"Staged and verified {count} {chip} firmware files{rev_suffix} to {dest_dir}")
+    return True, f"Staged and verified {count} {chip} firmware files{rev_suffix} from {donor_dir} to {dest_dir} (SSV untouched)."

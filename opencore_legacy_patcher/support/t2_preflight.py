@@ -334,7 +334,7 @@ def evaluate_t2_preflight(
         else:
             warnings.append(
                 f"{target_model} ({chip}) lost stock Wi-Fi drivers in macOS Tahoe and verified donor "
-                "hashes are not yet in T2WLANHashstore v1.1.9. Use Ethernet or a USB Wi-Fi adapter "
+                "hashes are not yet in T2WLANHashstore v1.2.0. Use Ethernet or a USB Wi-Fi adapter "
                 "to keep SSV, FileVault, and Touch ID intact."
             )
 
@@ -399,8 +399,10 @@ def format_preflight_report(state: T2HostState, result: T2PreflightResult) -> st
         f"FileVault: {fv_label}",
     ]
     if state.t2_wifi_firmware_staged is not None:
+        wifi_spec = t2_wifi_firmware.get_model_wifi_spec(state.host_model)
+        chip_label = wifi_spec[0] if wifi_spec is not None else "T2"
         wifi_label = "Staged & verified" if state.t2_wifi_firmware_staged else "Not staged"
-        lines.append(f"BCM4355 Wi-Fi Firmware: {wifi_label}")
+        lines.append(f"{chip_label} Wi-Fi Firmware: {wifi_label}")
 
     summary = format_preflight_summary(result)
     if summary:

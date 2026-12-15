@@ -151,6 +151,15 @@ def _validate_t2_diag_config(
     for forbidden in ("igfxonln=1", "agdpmod=vit9696", "agdpmod=pikera", "aks-endpoint=0"):
         if forbidden in final_boot_args:
             raise RuntimeError(f"Forbidden T2 boot-arg {forbidden} present in {label}")
+    for arg in final_boot_args:
+        if arg.startswith("debug="):
+            raw_val = arg.split("=", 1)[1]
+            try:
+                debug_val = int(raw_val, 0)
+            except ValueError:
+                debug_val = 1
+            if debug_val != 0 and (debug_val & 0x100000) == 0:
+                raise RuntimeError(f"Panic-halting {arg} without DB_REBOOT_ALWAYS (0x100000) in {label}")
 
     arv_patches = [
         p for p in cfg.get("Booter", {}).get("Patch", [])
@@ -270,7 +279,7 @@ def build_tahoe_test_efi(
             {
                 "Arch": "x86_64",
                 "BundlePath": "T2WLANInjector.kext",
-                "Comment": "SSV-safe T2 BCM4355 Wi-Fi PCI matching (MacBookAir8,1 / MacBookAir8,2)",
+                "Comment": "SSV-safe T2 BCM4355 / BCM4377b Wi-Fi PCI matching",
                 "Enabled": False,
                 "ExecutablePath": "",
                 "MaxKernel": "",
@@ -280,7 +289,7 @@ def build_tahoe_test_efi(
             {
                 "Arch": "x86_64",
                 "BundlePath": "T2WLANHashstore.kext",
-                "Comment": "SSV-safe T2 BCM4355 Wi-Fi SHA-256 hashstore (MacBookAir8,1 / MacBookAir8,2)",
+                "Comment": "SSV-safe T2 BCM4355 / BCM4377b Wi-Fi SHA-256 hashstore",
                 "Enabled": False,
                 "ExecutablePath": "Contents/MacOS/T2WLANHashstore",
                 "MaxKernel": "",
@@ -325,6 +334,11 @@ def build_tahoe_test_efi(
             mba8_plist = overrides_dir / "MacBookAir8.x-config.plist"
             plistlib.dump(mba8_cfg, mba8_plist.open("wb"), sort_keys=False)
 
+            bcm4377b_cfg = plistlib.loads(plistlib.dumps(mba8_cfg, sort_keys=False))
+            bcm4377b_cfg["NVRAM"]["Add"]["4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102"]["OCLP-Model"] = "MacBookAir9,1"
+            bcm4377b_plist = overrides_dir / "BCM4377b-config.plist"
+            plistlib.dump(bcm4377b_cfg, bcm4377b_plist.open("wb"), sort_keys=False)
+
             expected_args = ["-no_compat_check", "msgbuf=1048576", "-t2dbg"]
             _validate_t2_diag_config(
                 c.ocvalidate_path,
@@ -353,6 +367,14 @@ def build_tahoe_test_efi(
                 c.ocvalidate_path,
                 mba8_plist,
                 "T2-Tahoe-Test MacBookAir8,x override",
+                expected_args,
+                require_t2tf=True,
+                require_t2_wifi=True,
+            )
+            _validate_t2_diag_config(
+                c.ocvalidate_path,
+                bcm4377b_plist,
+                "T2-Tahoe-Test BCM4377b override",
                 expected_args,
                 require_t2tf=True,
                 require_t2_wifi=True,

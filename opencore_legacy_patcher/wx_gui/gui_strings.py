@@ -22,7 +22,7 @@ MAIN_MENU = {
     "installer_title": "Create macOS Installer",
     "installer_desc": "Download macOS or flash an existing\ninstaller onto a USB drive.",
     "patch_title": "Post-Install & T2 Status",
-    "patch_desc": "Verify sealed SSV status, run T2\npre-flight, or stage BCM4355 Wi-Fi.",
+    "patch_desc": "Verify sealed SSV status, run T2\npre-flight, or stage T2 Wi-Fi.",
     "help_title": "Help & Resources",
     "help_desc": "Guides, troubleshooting docs, and\ncommunity support links.",
     "settings": "Settings",

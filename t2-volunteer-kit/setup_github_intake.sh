@@ -86,7 +86,7 @@ For Mode 1 / Mode 3 log collection and RecoveryOS captures, use [PatchCraft Diag
 - **Mode 2 (`MacBookPro15,4` Debug USB EFI)**: [MacBookPro15.4-Diag-EFI.zip](https://github.com/__REPO__/releases/download/__TAG__/MacBookPro15.4-Diag-EFI.zip)
 - **Mode 2 (`MacBookPro16,3` Debug USB EFI)**: [MacBookPro16.3-Diag-EFI.zip](https://github.com/__REPO__/releases/download/__TAG__/MacBookPro16.3-Diag-EFI.zip)
 - **Mode 2 (`Macmini8,1` Debug USB EFI)**: [Macmini8.1-Diag-EFI.zip](https://github.com/__REPO__/releases/download/__TAG__/Macmini8.1-Diag-EFI.zip)
-- **Tahoe Test EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.1.9` + `T2WLAN`)**: [T2-Tahoe-Test-EFI.zip](https://github.com/__REPO__/releases/download/__TAG__/T2-Tahoe-Test-EFI.zip)
+- **Tahoe Test EFI (`OpenCore 1.0.9` + `T2TahoeFixup 1.2.0` + `T2WLAN`)**: [T2-Tahoe-Test-EFI.zip](https://github.com/__REPO__/releases/download/__TAG__/T2-Tahoe-Test-EFI.zip)
 
 Full instructions: https://github.com/__REPO__/blob/__BRANCH__/t2-volunteer-kit/README.md
 Post your `patchcraft-diag-*.zip` bundle(s): https://github.com/__REPO__/issues

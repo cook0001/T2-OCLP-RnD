@@ -129,7 +129,10 @@ class BuildWirelessNetworking:
         SSV-safe T2 Broadcom Wi-Fi support for Tahoe-dropped chipsets.
 
         Enables T2WLANInjector.kext + T2WLANHashstore.kext (MinKernel 25.0.0) for
-        hardware-verified dropped models (BCM4355: MacBookAir8,1 / MacBookAir8,2).
+        hardware-verified dropped models:
+        - BCM4355: MacBookAir8,1 / MacBookAir8,2 (verified on MacBookAir8,2)
+        - BCM4377b: MacBookPro15,4 / MacBookPro16,3 / MacBookAir9,1 (verified on MacBookAir9,1)
+
         User-owned donor firmware is staged into /usr/local/share/firmware/wifi/
         without touching the sealed system volume.
         """
@@ -141,7 +144,7 @@ class BuildWirelessNetworking:
         if not verified:
             logging.info(
                 f"- Skipping SSV-safe T2 Wi-Fi kexts for {self.model} ({chip}): "
-                "verified donor SHA-256 digests are not yet populated in T2WLANHashstore v1.1.9"
+                "verified donor SHA-256 digests are not yet populated in T2WLANHashstore v1.2.0"
             )
             return
 

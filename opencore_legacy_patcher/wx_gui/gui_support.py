@@ -716,22 +716,26 @@ def show_t2_preflight_dialog(parent: wx.Window, global_constants: constants.Cons
 
 
 def stage_t2_wifi_with_dialog(parent: wx.Window, global_constants: constants.Constants) -> None:
-    """Verify and stage local pre-Tahoe BCM4355 donor Wi-Fi firmware with folder fallback."""
+    """Verify and stage local pre-Tahoe T2 donor Wi-Fi firmware with folder fallback."""
     from ..support import t2_wifi_firmware
 
     host_model = global_constants.computer.real_model
+    spec = t2_wifi_firmware.get_model_wifi_spec(host_model)
+    chip = spec[0] if spec is not None else "T2"
+    subdir = spec[1] if spec is not None else "wifi"
+
     ok, message = t2_wifi_firmware.stage_firmware(host_model, global_constants.computer)
     if not ok and "No verified local" in message:
         ask = wx.MessageBox(
             f"{message}\n\nWould you like to choose a mounted pre-Tahoe macOS volume or donor firmware folder now?",
-            "Locate Donor BCM4355 Firmware",
+            f"Locate Donor {chip} Firmware",
             wx.YES_NO | wx.ICON_QUESTION,
             parent=parent,
         )
         if ask == wx.YES:
             with wx.DirDialog(
                 parent,
-                "Select pre-Tahoe macOS volume or C-4355__s-C1 firmware folder",
+                f"Select pre-Tahoe macOS volume or {subdir} firmware folder",
                 style=wx.DD_DEFAULT_STYLE | wx.DD_DIR_MUST_EXIST,
             ) as dir_dlg:
                 if dir_dlg.ShowModal() == wx.ID_OK:

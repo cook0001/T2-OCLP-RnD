@@ -38,11 +38,11 @@ A. BSD 3-Clause Components
   https://github.com/acidanthera/OpenCorePkg
   Copyright (c) 2016-2017 The HermitCrabs Lab; 2016-2020 Download-Fritz;
   2017-2020 savvas; 2016-2020 vit9696; Acidanthera contributors.
-- T2TahoeFixup 1.1.9
+- T2TahoeFixup 1.2.0
   https://github.com/cook0001/T2TahoeFixup
   Copyright (c) 2026 Daniel Cook (cook0001), Matteo Iaccarino, Yan Zhaltkevich,
   and T2TahoeFixup contributors.
-- T2WLANInjector 1.1.9 and T2WLANHashstore 1.1.9
+- T2WLANInjector 1.2.0 and T2WLANHashstore 1.2.0
   https://github.com/cook0001/T2TahoeFixup
   Copyright (c) 2026 Daniel Cook (cook0001).
 - Lilu 1.7.2

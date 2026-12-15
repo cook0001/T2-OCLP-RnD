@@ -1,5 +1,12 @@
 # OpenCore Legacy Patcher changelog
 
+## 3.0.0-t2-beta.3 (T2-OCLP-RnD)
+- Upgrade bundled `T2TahoeFixup`, `T2WLANInjector`, and `T2WLANHashstore` from `1.1.9` to `1.2.0`:
+  - Skip hash-verified macOS OTA package manifests (`softwareupdate.<id>/source/...` and `AssetsV2/.../AssetData/...`) in `BuildManifest` patching so Software Update preparation does not abort during `VERIFY_START` with `MSU_ERR_CONTENT_HASHES (21)` (`SHA-256 mismatch for .../source/boot/BuildManifest.plist`)
+  - Add multi-manifest `T2WLANHashstore` sets covering both macOS 14 Sonoma (`9.30.503.0.32.5.87`) and macOS 12 Monterey (`9.30.464.0.32.5.67`) `BCM4355` (`C-4355__s-C1`) firmware, plus hardware-verified `BCM4377b` (`C-4377__s-B3`, macOS 15.7.7 `24G720`) firmware
+- Enable SSV-safe `BCM4377b` Wi-Fi (`MacBookAir9,1`, `MacBookPro15,4`, `MacBookPro16,3`) and atomic multi-revision `BCM4355` donor verification in `t2_wifi_data.py`, `t2_wifi_firmware.py`, `wireless.py`, `t2_preflight.py`, `t2-volunteer-kit`, and the wxPython Settings / Post-Install UI
+- Scrub panic-halting template `debug=` boot-args lacking `DB_REBOOT_ALWAYS (0x100000)` on T2 builds (keeping `keepsyms=1`) so panics under lowered SIP flush through AppleSMC `kPEPanicEnd` (`LGPE`) and reboot cleanly instead of spinning until a forced power-off that can wedge T2 `AppleKeyStore` (`sks request timeout`)
+
 ## 3.0.0-t2-beta.2 (T2-OCLP-RnD)
 - Upgrade bundled `T2TahoeFixup`, `T2WLANInjector`, and `T2WLANHashstore` from `1.1.8` to `1.1.9`:
   - Fix the down-level Safari Cryptex (`volume_type 4`) next-reboot `BORD: 13` / `ignite() returned 80` kernel panic seen on `1.1.8` after installing Safari updates (such as Safari 27.2), scoping `ApBoardID` spoofing to synchronous `AppleImage4::_img4_firmware_execute` calls for `__img4_chip_cryptex1_boot_x86` and `__img4_chip_cryptex1_generic_x86` under `AppleSecureBootPolicy == 0x00`

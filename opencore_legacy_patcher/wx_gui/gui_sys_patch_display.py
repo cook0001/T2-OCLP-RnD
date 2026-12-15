@@ -131,7 +131,7 @@ class SysPatchDisplayPanel(wx.Panel):
 
                 wifi_spec = t2_wifi_firmware.get_model_wifi_spec(host_model)
                 if wifi_spec is not None and wifi_spec[2]:
-                    wifi_btn = wx.Button(scroll, label="Stage BCM4355 Wi-Fi Firmware", size=(220, 30))
+                    wifi_btn = wx.Button(scroll, label=f"Stage {wifi_spec[0]} Wi-Fi Firmware", size=(220, 30))
                     wifi_btn.SetFont(gui_support.font_factory(12, wx.FONTWEIGHT_NORMAL))
                     wifi_btn.Bind(wx.EVT_BUTTON, self._on_stage_t2_wifi)
                     t2_actions.Add(wifi_btn, 0)

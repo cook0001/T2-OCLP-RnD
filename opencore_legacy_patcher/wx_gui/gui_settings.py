@@ -337,16 +337,16 @@ class SettingsPanel(wx.Panel):
                     "condition": host_is_t2,
                     "description": [
                         "Inspect Startup Security Policy, bridgeOS version, AppleVTD IOMMU,",
-                        "NVRAM health, and BCM4355 Wi-Fi firmware status on this T2 Mac (read-only).",
+                        "NVRAM health, and T2 Wi-Fi firmware status on this T2 Mac (read-only).",
                     ],
                 },
-                "Stage T2 Wi-Fi Firmware (BCM4355)": {
+                "Stage T2 Wi-Fi Firmware": {
                     "type": "button",
                     "function": self.on_stage_t2_wifi,
                     "condition": can_stage_wifi,
                     "description": [
-                        "MacBookAir8,1 / MacBookAir8,2 only: copy and SHA-256 verify local pre-Tahoe",
-                        "Apple BCM4355 firmware into /usr/local/share/firmware/wifi/ without breaking SSV.",
+                        "BCM4355 (MacBookAir8,1/8,2) and BCM4377b (MacBookAir9,1, MacBookPro15,4/16,3):",
+                        "copy and SHA-256 verify local pre-Tahoe Apple firmware without breaking SSV.",
                     ],
                 },
             },

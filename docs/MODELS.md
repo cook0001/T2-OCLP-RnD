@@ -21,16 +21,16 @@ These 10 Intel T2 Macs were dropped from macOS 26 Tahoe and are enabled by defau
 
 | Model Name | Identifier | Notes |
 | :--- | :--- | :--- |
-| iMac Pro (2017) | `iMacPro1,1` | Native up to Sequoia; `T2TahoeFixup 1.1.9` + `x86legacyap` ARV patch + `IOS3XeFamily.kext`; OpenCore `1.0.9` CR0.WP fix |
-| MacBook Air (Retina, 13-inch, 2018) | `MacBookAir8,1` | Native up to Sonoma; `T2TahoeFixup 1.1.9` + SSV-safe `BCM4355` Wi-Fi (`T2WLANInjector` + `T2WLANHashstore` + `--stage_t2_wifi`) |
-| MacBook Air (Retina, 13-inch, 2019) | `MacBookAir8,2` | Native up to Sonoma; `T2TahoeFixup 1.1.9` + SSV-safe `BCM4355` Wi-Fi (`T2WLANInjector` + `T2WLANHashstore` + `--stage_t2_wifi`) |
-| MacBook Air (Retina, 13-inch, 2020) | `MacBookAir9,1` | Native up to Sequoia; `T2TahoeFixup 1.1.9`; `BCM4377b` Wi-Fi donor hash verification pending |
-| MacBook Pro (15-inch, 2018) | `MacBookPro15,1` | Native up to Sequoia; `T2TahoeFixup 1.1.9`; native `BCM4364` Wi-Fi |
-| MacBook Pro (13-inch, 2018/2019, 4 Thunderbolt 3 ports) | `MacBookPro15,2` | Native up to Sequoia; `T2TahoeFixup 1.1.9`; native `BCM4364` Wi-Fi |
-| MacBook Pro (15-inch, 2019) | `MacBookPro15,3` | Native up to Sequoia; `T2TahoeFixup 1.1.9`; native `BCM4364` Wi-Fi |
-| MacBook Pro (13-inch, 2019, 2 Thunderbolt 3 ports) | `MacBookPro15,4` | Native up to Sequoia; `T2TahoeFixup 1.1.9`; `BCM4377b` Wi-Fi donor hash verification pending |
-| MacBook Pro (13-inch, 2020, 2 Thunderbolt 3 ports) | `MacBookPro16,3` | Native up to Sequoia; `T2TahoeFixup 1.1.9`; `BCM4377b` Wi-Fi donor hash verification pending |
-| Mac mini (2018) | `Macmini8,1` | Native up to Sequoia; `T2TahoeFixup 1.1.9`; native `BCM4364` Wi-Fi |
+| iMac Pro (2017) | `iMacPro1,1` | Native up to Sequoia; `T2TahoeFixup 1.2.0` + `x86legacyap` ARV patch + `IOS3XeFamily.kext`; OpenCore `1.0.9` CR0.WP fix |
+| MacBook Air (Retina, 13-inch, 2018) | `MacBookAir8,1` | Native up to Sonoma; `T2TahoeFixup 1.2.0` + SSV-safe `BCM4355` Wi-Fi (`T2WLANInjector` + `T2WLANHashstore` + `--stage_t2_wifi`) |
+| MacBook Air (Retina, 13-inch, 2019) | `MacBookAir8,2` | Native up to Sonoma; `T2TahoeFixup 1.2.0` + SSV-safe `BCM4355` Wi-Fi (`T2WLANInjector` + `T2WLANHashstore` + `--stage_t2_wifi`) |
+| MacBook Air (Retina, 13-inch, 2020) | `MacBookAir9,1` | Native up to Sequoia; `T2TahoeFixup 1.2.0` + SSV-safe `BCM4377b` Wi-Fi (`T2WLANInjector` + `T2WLANHashstore` + `--stage_t2_wifi`) |
+| MacBook Pro (15-inch, 2018) | `MacBookPro15,1` | Native up to Sequoia; `T2TahoeFixup 1.2.0`; native `BCM4364` Wi-Fi |
+| MacBook Pro (13-inch, 2018/2019, 4 Thunderbolt 3 ports) | `MacBookPro15,2` | Native up to Sequoia; `T2TahoeFixup 1.2.0`; native `BCM4364` Wi-Fi |
+| MacBook Pro (15-inch, 2019) | `MacBookPro15,3` | Native up to Sequoia; `T2TahoeFixup 1.2.0`; native `BCM4364` Wi-Fi |
+| MacBook Pro (13-inch, 2019, 2 Thunderbolt 3 ports) | `MacBookPro15,4` | Native up to Sequoia; `T2TahoeFixup 1.2.0` + SSV-safe `BCM4377b` Wi-Fi (`T2WLANInjector` + `T2WLANHashstore` + `--stage_t2_wifi`) |
+| MacBook Pro (13-inch, 2020, 2 Thunderbolt 3 ports) | `MacBookPro16,3` | Native up to Sequoia; `T2TahoeFixup 1.2.0` + SSV-safe `BCM4377b` Wi-Fi (`T2WLANInjector` + `T2WLANHashstore` + `--stage_t2_wifi`) |
+| Mac mini (2018) | `Macmini8,1` | Native up to Sequoia; `T2TahoeFixup 1.2.0`; native `BCM4364` Wi-Fi |
 
 ## Natively Supported Apple T2 Macs (Optional Reference / Native Override)
 

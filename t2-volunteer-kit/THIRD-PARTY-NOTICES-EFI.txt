@@ -17,9 +17,9 @@ Components included in this EFI archive:
 - DebugEnhancer 1.1.1 - BSD 3-Clause (Copyright (c) 2017-2019 lvs1974)
   https://github.com/acidanthera/DebugEnhancer
 - EFICheckDisabler 1.0 - BSD 3-Clause (derived from RestrictEvents; vit9696 / Dortania)
-- T2TahoeFixup 1.1.9 - BSD 3-Clause (Daniel Cook, Matteo Iaccarino, Yan Zhaltkevich)
+- T2TahoeFixup 1.2.0 - BSD 3-Clause (Daniel Cook, Matteo Iaccarino, Yan Zhaltkevich)
   https://github.com/cook0001/T2TahoeFixup
-- T2WLANInjector 1.1.9 & T2WLANHashstore 1.1.9 (when present) - BSD 3-Clause (Daniel Cook)
+- T2WLANInjector 1.2.0 & T2WLANHashstore 1.2.0 (when present) - BSD 3-Clause (Daniel Cook)
   https://github.com/cook0001/T2TahoeFixup
 - apfs_aligned.efi and IOS3XeFamily.kext (when present) - Apple Inc. / Dortania
   All rights reserved to respective authors.
@@ -62,7 +62,7 @@ Redistribution and use in source and binary forms, with or without modification,
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-3. T2TahoeFixup 1.1.9 (BSD 3-Clause)
+3. T2TahoeFixup 1.2.0 (BSD 3-Clause)
 
 BSD 3-Clause License
 
@@ -94,7 +94,7 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
 OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
 ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-4. T2WLANInjector 1.1.9 & T2WLANHashstore 1.1.9 (BSD 3-Clause)
+4. T2WLANInjector 1.2.0 & T2WLANHashstore 1.2.0 (BSD 3-Clause)
 
 BSD 3-Clause License
 

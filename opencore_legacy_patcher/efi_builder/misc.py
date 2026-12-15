@@ -45,6 +45,25 @@ _T2_DEAD_BOOT_ARGS = frozenset((
     "igfxgl=1",
 ))
 
+_DB_REBOOT_ALWAYS = 0x100000
+
+
+def _is_t2_panic_halting_debug_arg(arg: str) -> bool:
+    """
+    Return True for any non-zero debug= boot-arg lacking DB_REBOOT_ALWAYS (0x100000).
+    When SIP allows untrusted kexts on T2 Macs, such a debug= sets _panicDebugging=1 in
+    XNU, skipping AppleSMC kPEPanicEnd ('LGPE'), dropping the BridgeOS panic log, and
+    halting until a forced power-off (which can wedge T2 AppleKeyStore sks).
+    """
+    if not arg.startswith("debug="):
+        return False
+    raw_val = arg.split("=", 1)[1]
+    try:
+        debug_val = int(raw_val, 0)
+    except ValueError:
+        return True
+    return debug_val != 0 and (debug_val & _DB_REBOOT_ALWAYS) == 0
+
 
 class BuildMiscellaneous:
     """
@@ -493,10 +512,11 @@ class BuildMiscellaneous:
             agdpmod = "pikera" if has_navi_dgpu else "vit9696"
             self._append_boot_args([f"agdpmod={agdpmod}"])
 
-        # Scrub any dead, no-op, or counterproductive T2 boot-args and normalize spacing.
+        # Scrub dead/no-op T2 boot-args and template debug= flags without DB_REBOOT_ALWAYS
+        # (keeping keepsyms=1 for symbolicated panic reports), then normalize spacing.
         cleaned_args = [
             arg for arg in apple_nvram.get("boot-args", "").split()
-            if arg not in _T2_DEAD_BOOT_ARGS
+            if arg not in _T2_DEAD_BOOT_ARGS and not _is_t2_panic_halting_debug_arg(arg)
         ]
         apple_nvram["boot-args"] = " ".join(dict.fromkeys(cleaned_args))
 

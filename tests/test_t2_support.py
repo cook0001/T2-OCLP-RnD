@@ -187,6 +187,8 @@ class T2ModelAndDefaultsTests(unittest.TestCase):
 
 class T2EFIBuilderTests(unittest.TestCase):
     def test_authentic_smbios_dropped_t2_invariants_and_ocvalidate(self) -> None:
+        from opencore_legacy_patcher.efi_builder import misc
+
         for model in ("Macmini8,1", "MacBookPro15,1", "iMacPro1,1", "MacBookAir8,1", "MacBookPro15,4"):
             cfg, plist_path, tmp = _build_efi_for_test(model, custom_model=model)
             try:
@@ -242,12 +244,17 @@ class T2EFIBuilderTests(unittest.TestCase):
                 ]
                 self.assertEqual(len(arv_enabled), 1)
 
-                if model == "MacBookAir8,1":
+                if model in ("MacBookAir8,1", "MacBookPro15,4"):
                     self.assertIn("T2WLANInjector.kext", enabled_kexts)
                     self.assertIn("T2WLANHashstore.kext", enabled_kexts)
                 else:
                     self.assertNotIn("T2WLANInjector.kext", enabled_kexts)
                     self.assertNotIn("T2WLANHashstore.kext", enabled_kexts)
+                self.assertIn("keepsyms=1", boot_args)
+                self.assertFalse(
+                    any(misc._is_t2_panic_halting_debug_arg(a) for a in boot_args),
+                    msg=f"Panic-halting debug= leaked onto {model}: {boot_args!r}",
+                )
             finally:
                 tmp.cleanup()
 
@@ -314,8 +321,14 @@ class T2EFIBuilderTests(unittest.TestCase):
                     "-wegoff",
                     "-t2tahoeforce",
                     "igfxonln=1",
+                    "debug=0x100",
                 ):
                     self.assertNotIn(forbidden_arg, boot_args, msg=f"{forbidden_arg} leaked onto {model}")
+                self.assertIn("keepsyms=1", boot_args, msg=f"keepsyms=1 missing on {model}")
+                self.assertFalse(
+                    any(misc._is_t2_panic_halting_debug_arg(a) for a in boot_args),
+                    msg=f"Panic-halting debug= leaked onto {model}: {boot_args!r}",
+                )
 
                 if is_dropped:
                     self.assertEqual(apple_nvram.get("IAS_ENV_SKIP_ATTESTATION"), "1")
@@ -457,6 +470,27 @@ class T2EFIBuilderTests(unittest.TestCase):
             tmp2.cleanup()
 
 
+        # Matching MacBookAir9,1 with BCM4377b (0x14E4:0x4488) -> injects T2WLAN kexts
+        mba91_host = device_probe.Computer(
+            real_model="MacBookAir9,1",
+            reported_model="MacBookAir9,1",
+            wifi=device_probe.Broadcom(vendor_id=0x14E4, device_id=0x4488, class_code=0x028000),
+            cpu=device_probe.CPU(name="Intel", flags=[], leafs=["AVX2"]),
+            t2_chip=True,
+        )
+        cfg_4377, _, tmp3 = _build_efi_for_test(
+            "MacBookAir9,1",
+            custom_model=None,
+            computer=mba91_host,
+        )
+        try:
+            enabled = [k["BundlePath"] for k in cfg_4377["Kernel"]["Add"] if k.get("Enabled")]
+            self.assertIn("T2WLANInjector.kext", enabled)
+            self.assertIn("T2WLANHashstore.kext", enabled)
+        finally:
+            tmp3.cleanup()
+
+
 class T2WifiFirmwareStagingTests(unittest.TestCase):
     def _create_mock_manifest_and_donor(self, root: Path) -> tuple[dict, Path]:
         donor_dir = root / "donor" / "C-4355__s-C1"
@@ -479,7 +513,10 @@ class T2WifiFirmwareStagingTests(unittest.TestCase):
             target_root.mkdir()
 
             mba_host = example_data.MacBookAir.MacBookAir81_Stock
-            with mock.patch.dict(t2_wifi_data.T2_WIFI_VERIFIED_MANIFESTS, fake_manifests, clear=True):
+            with (
+                mock.patch.dict(t2_wifi_data.T2_WIFI_VERIFIED_MANIFESTS, fake_manifests, clear=True),
+                mock.patch.dict(t2_wifi_data.T2_WIFI_VERIFIED_MANIFEST_REVISIONS, {}, clear=True),
+            ):
                 res = t2_wifi_firmware.verify_firmware_dir("C-4355__s-C1", donor_dir)
                 self.assertTrue(res.ok)
                 self.assertEqual(res.matched_files, 2)
@@ -532,14 +569,75 @@ class T2WifiFirmwareStagingTests(unittest.TestCase):
                 self.assertFalse(esc.ok)
                 self.assertTrue(any("Symlink escapes" in e for e in esc.errors))
 
-    def test_pending_bcm4377b_returns_clean_message(self) -> None:
-        ok, msg = t2_wifi_firmware.stage_firmware(
+    def test_multi_revision_bcm4355_and_verified_bcm4377b_manifests(self) -> None:
+        # Built-in manifests include two BCM4355 revisions (Sonoma + Monterey) and verified BCM4377b (C-4377__s-B3)
+        revs_4355 = t2_wifi_firmware.get_verified_manifests("C-4355__s-C1")
+        self.assertGreaterEqual(len(revs_4355), 2)
+        revs_4377 = t2_wifi_firmware.get_verified_manifests("C-4377__s-B3")
+        self.assertGreaterEqual(len(revs_4377), 1)
+
+        for model in ("MacBookAir9,1", "MacBookPro15,4", "MacBookPro16,3"):
+            spec = t2_wifi_firmware.get_model_wifi_spec(model)
+            self.assertEqual(spec, ("BCM4377b", "C-4377__s-B3", True))
+
+        # Wrong host model is rejected cleanly for BCM4377b
+        ok_wrong, msg_wrong = t2_wifi_firmware.stage_firmware(
             "MacBookPro15,4",
             example_data.Macmini.Macmini81_Stock,
             use_root=False,
         )
-        self.assertFalse(ok)
-        self.assertIn("BCM4377b", msg)
+        self.assertFalse(ok_wrong)
+        self.assertIn("BCM4377b", msg_wrong)
+        self.assertIn("Macmini8,1", msg_wrong)
+
+        # Multi-revision atomic check: matching rev1 or rev2 succeeds, mixed rev1+rev2 fails
+        with tempfile.TemporaryDirectory() as tmp_str:
+            root = Path(tmp_str)
+            rev1_files = {"a.trx": b"rev1-trx", "b.clmb": b"rev1-clmb"}
+            rev2_files = {"a.trx": b"rev2-trx-longer", "b.clmb": b"rev2-clmb"}
+            fake_revs = {
+                "C-4377__s-B3": {
+                    "rev1": {k: (hashlib.sha256(v).hexdigest(), len(v)) for k, v in rev1_files.items()},
+                    "rev2": {k: (hashlib.sha256(v).hexdigest(), len(v)) for k, v in rev2_files.items()},
+                }
+            }
+            donor_rev2 = root / "donor_rev2" / "C-4377__s-B3"
+            donor_rev2.mkdir(parents=True)
+            for name, data in rev2_files.items():
+                (donor_rev2 / name).write_bytes(data)
+
+            donor_mixed = root / "donor_mixed" / "C-4377__s-B3"
+            donor_mixed.mkdir(parents=True)
+            (donor_mixed / "a.trx").write_bytes(rev1_files["a.trx"])
+            (donor_mixed / "b.clmb").write_bytes(rev2_files["b.clmb"])
+
+            target_root = root / "target"
+            target_root.mkdir()
+            mbp154_host = device_probe.Computer(
+                real_model="MacBookPro15,4",
+                reported_model="MacBookPro15,4",
+                wifi=device_probe.Broadcom(vendor_id=0x14E4, device_id=0x4488, class_code=0x028000),
+                cpu=device_probe.CPU(name="Intel", flags=[], leafs=["AVX2"]),
+                t2_chip=True,
+            )
+
+            with (
+                mock.patch.dict(t2_wifi_data.T2_WIFI_VERIFIED_MANIFESTS, {}, clear=True),
+                mock.patch.dict(t2_wifi_data.T2_WIFI_VERIFIED_MANIFEST_REVISIONS, fake_revs, clear=True),
+            ):
+                mixed_res = t2_wifi_firmware.verify_firmware_dir("C-4377__s-B3", donor_mixed)
+                self.assertFalse(mixed_res.ok)
+
+                ok, msg = t2_wifi_firmware.stage_firmware(
+                    "MacBookPro15,4",
+                    mbp154_host,
+                    explicit_source=donor_rev2,
+                    target_root=target_root,
+                    use_root=False,
+                )
+                self.assertTrue(ok, msg=msg)
+                self.assertIn("rev2", msg)
+                self.assertTrue(t2_wifi_firmware.is_firmware_staged("MacBookPro15,4", target_root=target_root))
 
 
 class T2PreflightTests(unittest.TestCase):
@@ -592,6 +690,21 @@ class T2PreflightTests(unittest.TestCase):
         self.assertEqual(res_warn.status, "warn")
         self.assertFalse(res_warn.blocked)
         self.assertTrue(any("--stage_t2_wifi" in w for w in res_warn.warnings))
+
+        unstaged_mba91 = t2_preflight.T2HostState(
+            host_model="MacBookAir9,1",
+            coprocessor_version=0x20000,
+            secure_boot_policy=0,
+            bridge_build="24P6005",
+            apple_vtd_attached=True,
+            filevault_enabled=True,
+            t2_wifi_firmware_staged=False,
+        )
+        res_4377 = t2_preflight.evaluate_t2_preflight(unstaged_mba91, "MacBookAir9,1")
+        self.assertEqual(res_4377.status, "warn")
+        self.assertTrue(any("--stage_t2_wifi" in w and "C-4377__s-B3" in w for w in res_4377.warnings))
+        report_4377 = t2_preflight.format_preflight_report(unstaged_mba91, res_4377)
+        self.assertIn("BCM4377b Wi-Fi Firmware: Not staged", report_4377)
 
     def test_preflight_probes_ignition_keys_dual_guid_bos_and_x86legacy_mismatch(self) -> None:
         nvram_map = {
@@ -714,7 +827,13 @@ class T2PreflightTests(unittest.TestCase):
         self.assertIn("Apple T2", schema)
         self.assertIn("T2 Installer Workaround", schema["Apple T2"])
         self.assertIn("Run T2 Pre-Flight Check", schema["Apple T2"])
-        self.assertIn("Stage T2 Wi-Fi Firmware (BCM4355)", schema["Apple T2"])
+        self.assertIn("Stage T2 Wi-Fi Firmware", schema["Apple T2"])
+        self.assertTrue(schema["Apple T2"]["Stage T2 Wi-Fi Firmware"]["condition"])
+
+        sp.constants.custom_model = "MacBookAir9,1"
+        sp.constants.computer = types.SimpleNamespace(real_model="MacBookAir9,1", t2_chip=True)
+        schema_4377 = sp._settings_schema()
+        self.assertTrue(schema_4377["Apple T2"]["Stage T2 Wi-Fi Firmware"]["condition"])
         all_keys = {k for cat in schema.values() for k in cat.keys()}
         for removed_legacy_key in (
             "Remove Unused KDKs",
@@ -753,11 +872,11 @@ class T2PreflightTests(unittest.TestCase):
         notices = (REPO_ROOT / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
         for token in (
             "OpenCorePkg 1.0.9",
-            "T2TahoeFixup 1.1.9",
+            "T2TahoeFixup 1.2.0",
             "Matteo Iaccarino",
             "Yan Zhaltkevich",
-            "T2WLANInjector 1.1.9",
-            "T2WLANHashstore 1.1.9",
+            "T2WLANInjector 1.2.0",
+            "T2WLANHashstore 1.2.0",
             "Lilu 1.7.2",
             "BlueToolFixup 2.7.2",
             "NVMeFix 1.1.3-PMFix",
@@ -773,11 +892,11 @@ class T2PreflightTests(unittest.TestCase):
             self.assertIn(token, notices, msg=f"Missing {token!r} in THIRD-PARTY-NOTICES.txt")
 
         efi_notices = (REPO_ROOT / "t2-volunteer-kit/THIRD-PARTY-NOTICES-EFI.txt").read_text(encoding="utf-8")
-        for token in ("OpenCorePkg 1.0.9", "Lilu 1.7.2", "DebugEnhancer 1.1.1", "T2TahoeFixup 1.1.9", "T2WLANInjector 1.1.9"):
+        for token in ("OpenCorePkg 1.0.9", "Lilu 1.7.2", "DebugEnhancer 1.1.1", "T2TahoeFixup 1.2.0", "T2WLANInjector 1.2.0"):
             self.assertIn(token, efi_notices, msg=f"Missing {token!r} in THIRD-PARTY-NOTICES-EFI.txt")
 
         docs_lic = (REPO_ROOT / "docs/LICENSE.md").read_text(encoding="utf-8")
-        for token in ("THIRD-PARTY-NOTICES.txt", "T2TahoeFixup 1.1.9", "T2WLANInjector 1.1.9", "OpenCorePkg 1.0.9", "BlueToolFixup 2.7.2", "OpenSSL 3.1.3"):
+        for token in ("THIRD-PARTY-NOTICES.txt", "T2TahoeFixup 1.2.0", "T2WLANInjector 1.2.0", "OpenCorePkg 1.0.9", "BlueToolFixup 2.7.2", "OpenSSL 3.1.3"):
             self.assertIn(token, docs_lic, msg=f"Missing {token!r} in docs/LICENSE.md")
 
         spec = (REPO_ROOT / "OpenCore-Patcher-GUI.spec").read_text(encoding="utf-8")
