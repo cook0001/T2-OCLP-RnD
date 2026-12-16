@@ -542,10 +542,6 @@ class arguments:
             else:
                 logging.info(f"- Unknown SMBIOS arg passed: {self.args.smbios_spoof}")
 
-        if getattr(self.args, "t2_installer_workaround", False):
-            logging.info("- Set T2 Installer Workaround configuration")
-            self.constants.t2_installer_workaround = True
-
         if self.args.support_all:
             logging.info("- Building for natively supported model")
             self.constants.allow_oc_everywhere = True

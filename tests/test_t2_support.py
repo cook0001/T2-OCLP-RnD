@@ -39,7 +39,6 @@ def _build_efi_for_test(
     allow_native_spoofs: bool = False,
     custom_sn: str = "",
     custom_mlb: str = "",
-    t2_installer_workaround: bool = False,
     sip_status: bool = True,
     disable_cs_lv: bool = False,
     disable_amfi: bool = False,
@@ -56,7 +55,6 @@ def _build_efi_for_test(
     c.allow_native_spoofs = allow_native_spoofs
     c.custom_serial_number = custom_sn
     c.custom_board_serial_number = custom_mlb
-    c.t2_installer_workaround = t2_installer_workaround
     c.sip_status = sip_status
     c.disable_cs_lv = disable_cs_lv
     c.disable_amfi = disable_amfi
@@ -67,7 +65,6 @@ def _build_efi_for_test(
         c.serial_settings = serial_settings
         c.custom_serial_number = custom_sn
         c.custom_board_serial_number = custom_mlb
-        c.t2_installer_workaround = t2_installer_workaround
         c.sip_status = sip_status
         c.disable_cs_lv = disable_cs_lv
         c.disable_amfi = disable_amfi
@@ -222,7 +219,7 @@ class T2EFIBuilderTests(unittest.TestCase):
                 self.assertNotIn("RestrictEvents.kext", enabled_kexts)
                 self.assertNotIn("WhateverGreen.kext", enabled_kexts)
                 self.assertNotIn("AMFIPass.kext", enabled_kexts)
-                self.assertIn("EFICheckDisabler.kext", enabled_kexts)
+                self.assertNotIn("EFICheckDisabler.kext", enabled_kexts)
 
                 boot_args = cfg["NVRAM"]["Add"][APPLE_NVRAM_GUID].get("boot-args", "").split()
                 self.assertIn("-no_compat_check", boot_args)
@@ -307,6 +304,9 @@ class T2EFIBuilderTests(unittest.TestCase):
                     "CSLVFixup.kext",
                     "AutoPkgInstaller.kext",
                     "RSRHelper.kext",
+                    "IOS3XeFamily.kext",
+                    "EFICheckDisabler.kext",
+                    "ASPP-Override.kext",
                 ):
                     self.assertNotIn(forbidden_kext, enabled_kexts, msg=f"{forbidden_kext} leaked onto T2 model {model}")
 
@@ -330,44 +330,30 @@ class T2EFIBuilderTests(unittest.TestCase):
                     msg=f"Panic-halting debug= leaked onto {model}: {boot_args!r}",
                 )
 
-                if is_dropped:
-                    self.assertEqual(apple_nvram.get("IAS_ENV_SKIP_ATTESTATION"), "1")
-                else:
-                    self.assertNotIn("IAS_ENV_SKIP_ATTESTATION", apple_nvram)
+                self.assertNotIn("IAS_ENV_SKIP_ATTESTATION", apple_nvram)
+                self.assertIn(
+                    "IAS_ENV_SKIP_ATTESTATION",
+                    cfg["NVRAM"]["Delete"].get(APPLE_NVRAM_GUID, []),
+                )
             finally:
                 tmp.cleanup()
 
-    def test_t2_installer_workaround_dgpu_vs_igpu_models(self) -> None:
-        from opencore_legacy_patcher.efi_builder import misc
-
-        for model in model_array.T2Macs:
-            is_dropped = utilities.is_unsupported_t2_mac(model)
-            is_dgpu = model in misc._T2_DGPU_MODELS
-            cfg, _, tmp = _build_efi_for_test(
-                model,
-                custom_model=model,
-                allow_oc_everywhere=not is_dropped,
-                t2_installer_workaround=True,
-            )
-            try:
-                boot_args = cfg["NVRAM"]["Add"][APPLE_NVRAM_GUID].get("boot-args", "").split()
-                enabled_kexts = [k["BundlePath"] for k in cfg["Kernel"]["Add"] if k.get("Enabled")]
-
-                if is_dgpu:
-                    self.assertIn("-wegoff", boot_args, msg=f"dGPU T2 {model} missing -wegoff")
-                    self.assertNotIn("-igfxvesa", boot_args, msg=f"dGPU T2 {model} must not get -igfxvesa")
-                    self.assertNotIn("WhateverGreen.kext", enabled_kexts)
-                else:
-                    self.assertIn("-igfxvesa", boot_args, msg=f"iGPU T2 {model} missing -igfxvesa")
-                    self.assertNotIn("-wegoff", boot_args, msg=f"iGPU T2 {model} must not get -wegoff")
-                    self.assertIn("WhateverGreen.kext", enabled_kexts, msg=f"iGPU T2 {model} needs WhateverGreen for -igfxvesa")
-
-                if is_dropped:
-                    self.assertIn("-t2tahoeforce", boot_args, msg=f"Dropped T2 {model} missing -t2tahoeforce")
-                else:
-                    self.assertNotIn("-t2tahoeforce", boot_args, msg=f"Native T2 {model} must not get -t2tahoeforce")
-            finally:
-                tmp.cleanup()
+    def test_disable_fw_throttle_never_injects_aspp_override_on_t2(self) -> None:
+        tmp = tempfile.TemporaryDirectory(prefix="oclp-t2-aspp-")
+        try:
+            c = constants.Constants()
+            c.validate = True
+            c.current_path = Path(tmp.name)
+            c.custom_model = "MacBookPro15,1"
+            c.computer = example_data.Macmini.Macmini81_Stock
+            c.disable_fw_throttle = True
+            utilities.disable_cls()
+            build.BuildOpenCore("MacBookPro15,1", c)
+            cfg = plistlib.loads(c.plist_path.read_bytes())
+            enabled_kexts = [k["BundlePath"] for k in cfg["Kernel"]["Add"] if k.get("Enabled")]
+            self.assertNotIn("ASPP-Override.kext", enabled_kexts)
+        finally:
+            tmp.cleanup()
 
     def test_smbios_minimal_keeps_automatic_false_and_disables_unmapped_agpm(self) -> None:
         cfg, _, tmp = _build_efi_for_test("Macmini8,1", custom_model="Macmini8,1", serial_settings="Minimal")
@@ -825,7 +811,6 @@ class T2PreflightTests(unittest.TestCase):
         sp.constants.computer = example_data.MacBookAir.MacBookAir81_Stock
         schema = sp._settings_schema()
         self.assertIn("Apple T2", schema)
-        self.assertIn("T2 Installer Workaround", schema["Apple T2"])
         self.assertIn("Run T2 Pre-Flight Check", schema["Apple T2"])
         self.assertIn("Stage T2 Wi-Fi Firmware", schema["Apple T2"])
         self.assertTrue(schema["Apple T2"]["Stage T2 Wi-Fi Firmware"]["condition"])
@@ -836,6 +821,12 @@ class T2PreflightTests(unittest.TestCase):
         self.assertTrue(schema_4377["Apple T2"]["Stage T2 Wi-Fi Firmware"]["condition"])
         all_keys = {k for cat in schema.values() for k in cat.keys()}
         for removed_legacy_key in (
+            "T2 Installer Workaround",
+            "FireWire Booting",
+            "Disable CPUFriend",
+            "Disable Firmware Throttling",
+            "Mount Root Volume",
+            "Save Root Volume",
             "Remove Unused KDKs",
             "XHCI Booting",
             "NVMe Booting",

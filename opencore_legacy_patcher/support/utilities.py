@@ -1108,8 +1108,7 @@ def check_cli_args():
     parser.add_argument("--prepare_for_update", help="Prepares host for macOS update, ex. clean /Library/Extensions", action="store_true", required=False)
     parser.add_argument("--cache_os", help="Caches patcher files (ex. KDKs) for incoming OS in Preflight.plist", action="store_true", required=False)
 
-    # T2 SSV-safe Wi-Fi firmware staging, pre-flight, and installer workaround args
-    parser.add_argument("--t2_installer_workaround", help="Enable T2 macOS Tahoe installer graphics workaround (-igfxvesa / -wegoff + -t2tahoeforce)", action="store_true", required=False)
+    # T2 SSV-safe Wi-Fi firmware staging and pre-flight args
     parser.add_argument("--t2_preflight", help="Run read-only Apple T2 pre-flight check against the live host", action="store_true", required=False)
     parser.add_argument("--stage_t2_wifi", "--stage_t2_wifi_firmware", dest="stage_t2_wifi", help="Stage verified local pre-Tahoe donor Wi-Fi firmware into /usr/local/share/firmware/wifi (SSV-safe)", action="store_true", required=False)
     parser.add_argument("--t2_wifi_source", action="store", help="Explicit pre-Tahoe volume or firmware folder for --stage_t2_wifi", required=False)

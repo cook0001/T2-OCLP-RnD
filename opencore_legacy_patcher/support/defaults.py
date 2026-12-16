@@ -69,7 +69,6 @@ class GenerateDefaults:
         self.constants.allow_oc_everywhere = False
         self.constants.sip_status = True
         self.constants.custom_sip_value = None
-        self.constants.t2_installer_workaround = False
 
 
         self.constants.fu_arguments = None

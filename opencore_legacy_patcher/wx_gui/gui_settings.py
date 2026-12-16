@@ -13,12 +13,10 @@ import subprocess
 from pathlib import Path
 
 from .. import constants
-from ..sys_patch import sys_patch
 from ..wx_gui import gui_support, gui_strings
 from ..support import (
     global_settings,
     defaults,
-    generate_smbios,
     network_handler,
     t2_wifi_firmware,
     utilities,
@@ -56,7 +54,6 @@ class SettingsPanel(wx.Panel):
         "software_demux", "force_vmm", "disable_connectdrivers", "set_vmm_cpuid",
         "disable_mediaanalysisd", "set_alc_usage", "allow_3rd_party_drives",
         "allow_nvme_fixing", "apfs_trim_timeout", "custom_sip_value",
-        "t2_installer_workaround",
     )
 
     def __init__(self, parent: wx.Window, app, global_constants: constants.Constants, oc_settings_changed: bool = False) -> None:
@@ -312,24 +309,6 @@ class SettingsPanel(wx.Panel):
                 "Populate Stats": {"type": "custom", "builder": self._build_app_stats},
             },
             "Apple T2": {
-                "macOS Tahoe Installer": {"type": "title"},
-                "T2 Installer Workaround": {
-                    "type": "checkbox",
-                    "value": self.constants.t2_installer_workaround,
-                    "variable": "t2_installer_workaround",
-                    "warning": (
-                        "You are enabling the T2 Installer Workaround. This forces software rendering "
-                        "(-igfxvesa on iGPU-only models, or -wegoff on discrete-GPU models) and forces "
-                        "T2TahoeFixup active (-t2tahoeforce on Tahoe-dropped T2 models) to allow the "
-                        "macOS Tahoe installer to boot without freezing on T2 Macs.\n\n"
-                        "Only enable this if you are creating a USB installer or running the initial "
-                        "installer pass. Uncheck this and rebuild OpenCore after installing macOS."
-                    ),
-                    "description": [
-                        "Enables -igfxvesa (iGPU-only) or -wegoff (discrete-GPU) plus -t2tahoeforce",
-                        "to prevent freezes during the macOS Tahoe installer pass.",
-                    ],
-                },
                 "Diagnostics & SSV-Safe Wi-Fi": {"type": "title"},
                 "Run T2 Pre-Flight Check": {
                     "type": "button",
@@ -371,13 +350,6 @@ class SettingsPanel(wx.Panel):
                     "value": self.constants.vault,
                     "variable": "vault",
                     "description": ["Digitally sign OpenCore to prevent tampering or corruption."],
-                },
-                "FireWire Booting": {
-                    "type": "checkbox",
-                    "value": self.constants.firewire_boot,
-                    "variable": "firewire_boot",
-                    "description": ["Enable booting macOS over Thunderbolt-to-FireWire adapters."],
-                    "condition": bool(generate_smbios.check_firewire(target_model)),
                 },
                 "Debug": {"type": "title"},
                 "Verbose": {
@@ -459,23 +431,11 @@ class SettingsPanel(wx.Panel):
                     "description": ["Expose iGPU in Windows on dual-GPU T2 MacBook Pros."],
                     "condition": has_switchable_gpu,
                 },
-                "Disable CPUFriend": {
-                    "type": "checkbox",
-                    "value": self.constants.disallow_cpufriend,
-                    "variable": "disallow_cpufriend",
-                    "description": ["Disable CPUFriend injection when SMBIOS spoofing is enabled."],
-                },
                 "Hibernation Work-around": {
                     "type": "checkbox",
                     "value": self.constants.disable_connectdrivers,
                     "variable": "disable_connectdrivers",
                     "description": ["Load minimum EFI drivers to avoid sleep/hibernation issues (may affect external boot)."],
-                },
-                "Disable Firmware Throttling": {
-                    "type": "checkbox",
-                    "value": self.constants.disable_fw_throttle,
-                    "variable": "disable_fw_throttle",
-                    "description": ["Disable firmware throttling caused by missing battery or display sensors."],
                 },
             },
             "Security": {
@@ -500,17 +460,6 @@ class SettingsPanel(wx.Panel):
                     "type": "button",
                     "function": self.on_export_constants,
                     "description": ["Export constants.py values to a text file."],
-                },
-                "Developer Root Volume Patching": {"type": "title"},
-                "Mount Root Volume": {
-                    "type": "button",
-                    "function": self.on_mount_root_vol,
-                    "description": ["Mount APFS root snapshot read/write for manual inspection."],
-                },
-                "Save Root Volume": {
-                    "type": "button",
-                    "function": self.on_bless_root_vol,
-                    "description": ["Rebuild kernel cache and bless APFS root snapshot."],
                 },
             },
         }
@@ -893,15 +842,3 @@ class SettingsPanel(wx.Panel):
 
     def on_test_exception(self, event: wx.Event) -> None:
         raise Exception("Test Exception")
-
-    def on_mount_root_vol(self, event: wx.Event) -> None:
-        if sys_patch.PatchSysVolume("", self.constants)._mount_root_vol() is True:
-            wx.MessageDialog(self.app, "Root Volume Mounted, remember to fix permissions before saving the Root Volume", "Success", wx.OK | wx.ICON_INFORMATION).ShowModal()
-        else:
-            wx.MessageDialog(self.app, "Root Volume Mount Failed, check terminal output", "Error", wx.OK | wx.ICON_ERROR).ShowModal()
-
-    def on_bless_root_vol(self, event: wx.Event) -> None:
-        if sys_patch.PatchSysVolume("", self.constants)._rebuild_root_volume() is True:
-            wx.MessageDialog(self.app, "Root Volume saved, please reboot to apply changes", "Success", wx.OK | wx.ICON_INFORMATION).ShowModal()
-        else:
-            wx.MessageDialog(self.app, "Root Volume update Failed, check terminal output", "Error", wx.OK | wx.ICON_ERROR).ShowModal()

@@ -23,14 +23,9 @@ from ..datasets import (
 )
 
 
-_T2_DGPU_MODELS = frozenset((
-    "MacBookPro15,1", "MacBookPro15,3", "MacBookPro16,1", "MacBookPro16,4",
-    "iMacPro1,1", "iMac20,1", "iMac20,2", "MacPro7,1",
-))
-
 # Verified against macOS Tahoe 26.7.3 (25G342) kernel, boot.efi, KDK kexts, and
 # OSInstaller: these flags are either absent, already default, counterproductive,
-# or only relevant to non-T2 root-patched builds.
+# obsolete T2 installer workaround leftovers, or only relevant to non-T2 builds.
 _T2_DEAD_BOOT_ARGS = frozenset((
     "rddelay=10",
     "-disable_ext_panics",
@@ -43,6 +38,9 @@ _T2_DEAD_BOOT_ARGS = frozenset((
     "-amfipassbeta",
     "igfxfw=2",
     "igfxgl=1",
+    "-igfxvesa",
+    "-wegoff",
+    "-t2tahoeforce",
 ))
 
 _DB_REBOOT_ALWAYS = 0x100000
@@ -126,9 +124,9 @@ class BuildMiscellaneous:
         """
         if utilities.is_t2_mac(self.model, self.constants):
             # Never inject RestrictEvents on T2 Macs: T2TahoeFixup hooks kern.hv_vmm_present
-            # directly on Tahoe, so loading both kexts conflicts. Keep EFICheckDisabler.
-            logging.info("- Skipping RestrictEvents on T2 Mac (using T2TahoeFixup on Tahoe)")
-            support.BuildSupport(self.model, self.constants, self.config).enable_kext("EFICheckDisabler.kext", "", self.constants.efi_disabler_path)
+            # directly on Tahoe, so loading both kexts conflicts. Skip EFICheckDisabler too
+            # because T2 Macs verify firmware via BridgeOS rather than eficheck.
+            logging.info("- Skipping RestrictEvents and EFICheckDisabler on T2 Mac")
             return
 
         block_args = ",".join(self._re_generate_block_arguments())
@@ -464,31 +462,14 @@ class BuildMiscellaneous:
 
         is_dropped_t2 = utilities.is_unsupported_t2_mac(self.model)
 
-        # Inject T2TahoeFixup.kext (MinKernel=25.0.0) and installer attestation NVRAM
-        # on Tahoe-dropped T2 Macs (keeps IAS_ENV_SKIP_ATTESTATION=1 without dead -oas_skip_attestation).
+        # Inject T2TahoeFixup.kext (MinKernel=25.0.0) on Tahoe-dropped T2 Macs.
         if is_dropped_t2:
             builder.enable_t2tahoefixup()
             self._append_boot_args(["-no_compat_check"])
-            apple_nvram["IAS_ENV_SKIP_ATTESTATION"] = "1"
-
-        # Optional T2 Installer Workaround for initial Tahoe installer passes:
-        # - Discrete-GPU models (including dGPU-only iMacPro1,1 / MacPro7,1) use -wegoff
-        #   so WhateverGreen does not interfere with gmux/dGPU display output.
-        # - iGPU-only models enable WhateverGreen.kext + -igfxvesa for software rendering.
-        # - Dropped T2 models also append -t2tahoeforce during the install pass.
-        workaround = bool(self.constants.t2_installer_workaround)
-        is_dgpu_t2 = self.model in _T2_DGPU_MODELS
-        if workaround:
-            workaround_args = ["-wegoff"] if is_dgpu_t2 else ["-igfxvesa"]
-            if is_dropped_t2:
-                workaround_args.append("-t2tahoeforce")
-            if not is_dgpu_t2:
-                builder.enable_kext("WhateverGreen.kext", self.constants.whatevergreen_version, self.constants.whatevergreen_path)
-            self._append_boot_args(workaround_args)
 
         # Preserve native Intel/AMD drivers and AppleGraphicsDevicePolicy on authentic-SMBIOS
         # T2 builds: omit WhateverGreen.kext, igfxonln=1, and agdpmod unless SMBIOS spoofing
-        # is explicitly enabled without AGDP-Override.kext (and not overridden by -wegoff).
+        # is explicitly enabled without AGDP-Override.kext.
         will_spoof_smbios = (
             self.constants.serial_settings != "None"
             and (self.constants.allow_oc_everywhere is False or self.constants.allow_native_spoofs is True)
@@ -497,7 +478,7 @@ class BuildMiscellaneous:
             k.get("BundlePath") == "AGDP-Override.kext" and k.get("Enabled") is True
             for k in self.config.get("Kernel", {}).get("Add", [])
         )
-        if will_spoof_smbios and not has_agdp_override and not (workaround and is_dgpu_t2):
+        if will_spoof_smbios and not has_agdp_override:
             builder.enable_kext("WhateverGreen.kext", self.constants.whatevergreen_version, self.constants.whatevergreen_path)
             if self.constants.custom_model:
                 has_navi_dgpu = (
@@ -522,9 +503,9 @@ class BuildMiscellaneous:
 
         # Never write read-only 4D1EDE05-...:BridgeOSHardwareModel to NVRAM flash (rejected
         # with Security Violation on T2 UEFI; T2TahoeFixup serves target identity in memory).
-        # Scrub any stale legacy 7C436110-...:BridgeOSHardwareModel entry on boot.
+        # Scrub stale legacy 7C436110-... entries (BridgeOSHardwareModel, IAS_ENV_SKIP_ATTESTATION).
         nvram_delete = self.config.setdefault("NVRAM", {}).setdefault("Delete", {})
         apple_delete = nvram_delete.setdefault(apple_nvram_uuid, [])
-        for key in ("boot-args", "BridgeOSHardwareModel"):
+        for key in ("boot-args", "BridgeOSHardwareModel", "IAS_ENV_SKIP_ATTESTATION"):
             if key not in apple_delete:
                 apple_delete.append(key)

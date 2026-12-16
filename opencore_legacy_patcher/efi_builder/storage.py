@@ -155,10 +155,8 @@ class BuildStorage:
                 # - APPLE SSD AP0128J, AP0256J, etc
                 support.BuildSupport(self.model, self.constants, self.config).enable_kext("IOS3XeFamily.kext", self.constants.s3x_nvme_version, self.constants.s3x_nvme_path)
 
-        # Restore S1X/S3X NVMe support removed in 14.0 Beta 2
-        # Apple's usage of the S1X and S3X is quite sporadic and inconsistent, so we'll try a catch all for units with NVMe drives
-        # Additionally expanded to cover all Mac models with the 12+16 pin SSD layout, for older machines with newer drives
-        if self.constants.custom_model and self.model in smbios_data.smbios_dictionary:
+        # Restore S1X/S3X NVMe support removed in 14.0 Beta 2 (never on T2 Macs, which use ANS2)
+        if self.constants.custom_model and self.model in smbios_data.smbios_dictionary and not utilities.is_t2_mac(self.model, self.constants):
             if "CPU Generation" in smbios_data.smbios_dictionary[self.model]:
                 if (cpu_data.CPUGen.haswell <= smbios_data.smbios_dictionary[self.model]["CPU Generation"] <= cpu_data.CPUGen.kaby_lake) or self.model in [ "MacPro6,1" ]:
                     support.BuildSupport(self.model, self.constants, self.config).enable_kext("IOS3XeFamily.kext", self.constants.s3x_nvme_version, self.constants.s3x_nvme_path)
