@@ -1,5 +1,11 @@
 # OpenCore Legacy Patcher changelog
 
+## 3.0.0-t2-beta.4 (T2-OCLP-RnD)
+- Remove the obsolete **T2 Installer Workaround** (`--t2_installer_workaround` and Settings -> Apple T2) along with `-igfxvesa`, `-wegoff`, and `-t2tahoeforce`, and scrub any leftover workaround boot-args automatically so T2 Macs stay on native macOS Tahoe Intel/AMD graphics drivers
+- Remove dead `IAS_ENV_SKIP_ATTESTATION` Apple NVRAM injection (verified absent from macOS `26.7.3` installer frameworks, `boot.efi`, and kernel) and scrub stale entries via `NVRAM -> Delete`
+- Stop leaking Ventura's `IOS3XeFamily.kext` onto external `iMacPro1,1` builds (all T2 Macs use Apple T2 ANS2 storage, not S1X/S3X), guard `ASPP-Override.kext` against `disable_fw_throttle` on T2 Macs, and drop unused `EFICheckDisabler.kext` on T2 builds
+- Remove template `debug=0x100` from `payloads/Config/config.plist` (`keepsyms=1` only, while keeping the `_is_t2_panic_halting_debug_arg()` scrub as defense-in-depth) and trim legacy non-T2 Settings controls (`FireWire Booting`, `Disable CPUFriend`, `Disable Firmware Throttling`, and Developer Root Volume Patching)
+
 ## 3.0.0-t2-beta.3 (T2-OCLP-RnD)
 - Upgrade bundled `T2TahoeFixup`, `T2WLANInjector`, and `T2WLANHashstore` from `1.1.9` to `1.2.0`:
   - Skip hash-verified macOS OTA package manifests (`softwareupdate.<id>/source/...` and `AssetsV2/.../AssetData/...`) in `BuildManifest` patching so Software Update preparation does not abort during `VERIFY_START` with `MSU_ERR_CONTENT_HASHES (21)` (`SHA-256 mismatch for .../source/boot/BuildManifest.plist`)
