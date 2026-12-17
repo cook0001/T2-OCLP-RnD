@@ -45,8 +45,6 @@ class AboutFrame(wx.Frame):
 
         nightly = " (Nightly)" if not (self.constants.commit_info[0] or "").startswith("refs/tags") else ""
         version_text = f"Version {self.constants.patcher_version}{nightly}"
-        if getattr(self.constants, "ocpbp_bundled_build", False):
-            version_text += f" (OCPBP {self.constants.ocpbp_version})"
         version = wx.StaticText(panel, label=version_text)
         version.SetFont(gui_support.font_factory(12, wx.FONTWEIGHT_NORMAL))
         version.SetForegroundColour(wx.Colour(128, 128, 128))

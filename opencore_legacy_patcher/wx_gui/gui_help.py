@@ -37,14 +37,12 @@ class HelpPanel(wx.Panel):
         sizer.AddStretchSpacer(1)
 
         buttons = [
+            (gui_strings.HELP["t2_guide"], self.constants.guide_link),
             (gui_strings.HELP["t2_repo"], self.constants.repo_link),
             (gui_strings.HELP["t2_kext_docs"], "https://github.com/cook0001/T2TahoeFixup"),
             (gui_strings.HELP["report_issue"], f"{self.constants.repo_link}/issues"),
-            (gui_strings.HELP["official_guide"], self.constants.guide_link),
             (gui_strings.HELP["discord"], self.constants.discord_link),
         ]
-        if getattr(self.constants, "ocpbp_bundled_build", False):
-            buttons.insert(2, (gui_strings.HELP["ocpbp_guide"], self.constants.ocpbp_docs_link))
         for label, url in buttons:
             btn = wx.Button(self, label=label, size=(270, 34))
             btn.SetFont(gui_support.font_factory(13, wx.FONTWEIGHT_NORMAL))

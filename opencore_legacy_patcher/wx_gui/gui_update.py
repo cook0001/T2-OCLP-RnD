@@ -61,22 +61,15 @@ class UpdatePanel(wx.Panel):
         return "OpenCore-Patcher.pkg.zip" if url.endswith(".zip") else "OpenCore-Patcher.pkg"
 
     def _resolve_extracted_pkg(self, staging_dir: Path) -> Optional[Path]:
-        preferred_names = (
-            ("OpenCore-Patcher-OCPBP.pkg", "OpenCore-Patcher.pkg")
-            if getattr(self.constants, "ocpbp_bundled_build", False)
-            else ("OpenCore-Patcher.pkg", "OpenCore-Patcher-OCPBP.pkg")
+        direct = staging_dir / "OpenCore-Patcher.pkg"
+        if direct.is_file():
+            return direct
+        nested = sorted(
+            p for p in staging_dir.rglob("OpenCore-Patcher.pkg")
+            if p.is_file() and "__MACOSX" not in p.parts
         )
-
-        for target_name in preferred_names:
-            direct = staging_dir / target_name
-            if direct.is_file():
-                return direct
-            nested = sorted(
-                p for p in staging_dir.rglob(target_name)
-                if p.is_file() and "__MACOSX" not in p.parts
-            )
-            if nested:
-                return min(nested, key=lambda p: len(p.parts))
+        if nested:
+            return min(nested, key=lambda p: len(p.parts))
 
         fallback = sorted(
             p for p in staging_dir.rglob("*.pkg")
@@ -109,7 +102,7 @@ class UpdatePanel(wx.Panel):
             prog = gui_support.IndeterminateProgressPanel(
                 self,
                 self.constants,
-                "Updating OpenCore Legacy Patcher",
+                f"Updating {self.constants.patcher_name}",
                 message="Preparing download...",
             )
             self._set_step(prog)

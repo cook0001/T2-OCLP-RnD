@@ -61,6 +61,11 @@ class AutoWxModule(types.ModuleType):
         self.DEFAULT_FRAME_STYLE = 0
         self.RESIZE_BORDER = 0
         self.MAXIMIZE_BOX = 0
+        self.NOT_FOUND = -1
+        self.LB_SINGLE = 32
+        self.VSCROLL = 2147483648
+        self.DD_DEFAULT_STYLE = 536877056
+        self.DD_DIR_MUST_EXIST = 512
         self.MessageBox = lambda *a, **kw: self.NO
         self.CallAfter = lambda fn, *a, **kw: fn(*a, **kw)
         self.Yield = lambda *a, **kw: None

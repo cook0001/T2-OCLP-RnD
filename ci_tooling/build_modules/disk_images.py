@@ -1,63 +1,45 @@
 """
-disk_images.py: Fetch and generate disk images (Universal-Binaries.dmg, payloads.dmg)
+disk_images.py: Generate payloads.dmg for OpenCore Legacy Patcher T2.
 """
 
 import subprocess
 
 from pathlib import Path
 
-from opencore_legacy_patcher import constants
 from opencore_legacy_patcher.support import dmg_compat, subprocess_wrapper
-
 
 
 class GenerateDiskImages:
 
     def __init__(self, reset_dmg_cache: bool = False) -> None:
-        """
-        Initialize
-        """
         self.reset_dmg_cache = reset_dmg_cache
 
-
-    def _delete_extra_binaries(self):
-        """
-        Delete extra binaries from payloads directory
-        """
-
+    def _delete_extra_binaries(self) -> None:
         whitelist_folders = [
-            "ACPI",
             "Config",
             "Drivers",
             "Icon",
             "Kexts",
             "OpenCore",
             "Tools",
-            "Launch Services",
         ]
-
         whitelist_files = []
 
         print("Deleting extra binaries...")
-        for file in Path("payloads").glob(pattern="*"):
-            if file.is_dir():
-                if file.name in whitelist_folders:
+        for entry in Path("payloads").glob(pattern="*"):
+            if entry.is_dir():
+                if entry.name in whitelist_folders:
                     continue
-                print(f"- Deleting {file.name}")
-                subprocess_wrapper.run_and_verify(["/bin/rm", "-rf", file])
+                print(f"- Deleting {entry.name}")
+                subprocess_wrapper.run_and_verify(["/bin/rm", "-rf", entry])
             else:
-                if file.name in whitelist_files:
+                if entry.name in whitelist_files:
                     continue
-                print(f"- Deleting {file.name}")
-                subprocess_wrapper.run_and_verify(["/bin/rm", "-f", file])
-
-
+                print(f"- Deleting {entry.name}")
+                subprocess_wrapper.run_and_verify(["/bin/rm", "-f", entry])
 
     @staticmethod
     def _payloads_dmg_is_stale(dmg_path: Path, payloads_dir: Path) -> bool:
-        """
-        Return True if payloads.dmg is missing or older than any entry under payloads_dir
-        """
         if not dmg_path.exists():
             return True
         if not payloads_dir.exists():
@@ -74,14 +56,11 @@ class GenerateDiskImages:
                 continue
         return False
 
-
-    def _generate_payloads_dmg(self):
+    def _generate_payloads_dmg(self) -> None:
         """
-        Generate disk image containing all payloads
-        Disk image will be password protected due to issues with
-        Apple's notarization system and inclusion of kernel extensions
+        Generate encrypted payloads.dmg (password-protected so Apple's notarization
+        service does not reject embedded kext archives).
         """
-
         dmg_path = Path("./payloads.dmg")
         if dmg_path.exists():
             is_stale = self._payloads_dmg_is_stale(dmg_path, Path("./payloads"))
@@ -97,83 +76,31 @@ class GenerateDiskImages:
                 print("- Removing old payloads.dmg")
             subprocess_wrapper.run_and_verify(
                 ["/bin/rm", "-rf", str(dmg_path)],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
             )
 
         print("Generating DMG...")
-        subprocess_wrapper.run_and_verify([
-            '/usr/bin/hdiutil', 'create', './payloads.dmg',
-            '-megabytes', '32000',  # Overlays can only be as large as the disk image allows
-            '-format', 'UDZO', '-ov',
-            '-volname', 'OpenCore Patcher Resources (Base)',
-            '-fs', 'HFS+',
-            '-layout', 'NONE',
-            '-srcfolder', './payloads',
-            '-passphrase', 'password', '-encryption'
-        ], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        subprocess_wrapper.run_and_verify(
+            [
+                "/usr/bin/hdiutil", "create", "./payloads.dmg",
+                "-megabytes", "32000",
+                "-format", "UDZO", "-ov",
+                "-volname", "OpenCore Patcher Resources (Base)",
+                "-fs", "HFS+",
+                "-layout", "NONE",
+                "-srcfolder", "./payloads",
+                "-passphrase", "password", "-encryption",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
 
         if dmg_compat.ensure_legacy_dmg_keyblob(dmg_path):
             print("- Re-wrapped payloads.dmg keyblob for macOS 12 and older compatibility")
 
         print("DMG generation complete")
 
-
-    def _download_resources(self):
-        """
-        Download required dependencies
-        """
-
-        patcher_support_pkg_version = constants.Constants().patcher_support_pkg_version
-        required_resources = [
-            "Universal-Binaries.dmg"
-        ]
-
-        print("Downloading required resources...")
-        for resource in required_resources:
-            if Path(f"./{resource}").exists():
-                if self.reset_dmg_cache is True:
-                    print(f"  - Removing old {resource}")
-                    # Just to be safe
-                    assert resource, "Resource cannot be empty"
-                    assert resource not in ("/", "."), "Resource cannot be root"
-                    subprocess_wrapper.run_and_verify(
-                        ["/bin/rm", "-rf", f"./{resource}"],
-                        stdout=subprocess.PIPE, stderr=subprocess.PIPE
-                    )
-                else:
-                    print(f"- {resource} already exists, skipping download")
-                    if dmg_compat.ensure_legacy_dmg_keyblob(Path(f"./{resource}")):
-                        print(f"- Re-wrapped {resource} keyblob for macOS 12 and older compatibility")
-                    continue
-
-            print(f"- Downloading {resource}...")
-
-            subprocess_wrapper.run_and_verify(
-                [
-                    "/usr/bin/curl", "-LO",
-                    f"https://github.com/dortania/PatcherSupportPkg/releases/download/{patcher_support_pkg_version}/{resource}"
-                ],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE
-            )
-
-            if not Path(f"./{resource}").exists():
-                print(f"- {resource} not found")
-                raise Exception(f"{resource} not found")
-
-            if dmg_compat.ensure_legacy_dmg_keyblob(Path(f"./{resource}")):
-                print(f"- Re-wrapped {resource} keyblob for macOS 12 and older compatibility")
-
-
-    def generate(self, include_universal_binaries: bool = False) -> None:
-        """
-        Generate disk images.
-
-        T2-OCLP-RnD targets Apple T2 Macs where SSV remains sealed and no legacy
-        root-volume patches from Universal-Binaries.dmg are used; pass
-        include_universal_binaries=True only when explicitly preparing non-T2 assets.
-        """
-
+    def generate(self) -> None:
         self._delete_extra_binaries()
         self._generate_payloads_dmg()
-        if include_universal_binaries:
-            self._download_resources()

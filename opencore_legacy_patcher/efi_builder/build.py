@@ -1,5 +1,5 @@
 """
-build.py: Class for generating OpenCore Configurations tailored for Macs
+build.py: Generates OpenCore EFI configurations tailored for Tahoe-dropped Apple T2 Macs.
 """
 
 import copy
@@ -13,20 +13,12 @@ from pathlib import Path
 from datetime import date
 
 from .. import constants
-
 from ..support import utilities
 
-from .networking import (
-    wired,
-    wireless
-)
+from .networking import wireless
 from . import (
-    bluetooth,
     firmware,
-    graphics_audio,
     support,
-    storage,
-    smbios,
     security,
     misc
 )
@@ -40,8 +32,8 @@ def rmtree_handler(func, path, exc_info) -> None:
 
 class BuildOpenCore:
     """
-    Core Build Library for generating and validating OpenCore EFI Configurations
-    compatible with genuine Macs
+    Core build library for generating and validating OpenCore EFI configurations
+    strictly targeting Tahoe-dropped Apple T2 Intel Macs.
     """
 
     def __init__(self, model: str, global_constants: constants.Constants) -> None:
@@ -51,13 +43,11 @@ class BuildOpenCore:
 
         self._build_opencore()
 
-
     def _build_efi(self) -> None:
         """
-        Build EFI folder
+        Build OpenCore EFI directory and config.plist.
         """
-
-        if not utilities.is_t2_mac(self.model, self.constants):
+        if not utilities.is_unsupported_t2_mac(self.model):
             raise ValueError(utilities.t2_only_unsupported_message(self.model))
 
         utilities.cls()
@@ -66,53 +56,45 @@ class BuildOpenCore:
         self._generate_base()
         self._set_revision()
 
-        # Set Lilu and co.
-        support.BuildSupport(self.model, self.constants, self.config).enable_kext("Lilu.kext", self.constants.lilu_version, self.constants.lilu_path)
+        # Enable Lilu and preserve Apple T2 hardware invariants:
+        # native SMBIOS/DataHub pass-through, intact AppleVTD IOMMU for SEPM/BCE/Audio/ANS2 DMA,
+        # and T2-safe Booter quirks.
+        support.BuildSupport(self.model, self.constants, self.config).enable_kext(
+            "Lilu.kext", self.constants.lilu_version, self.constants.lilu_path
+        )
         self.config["Kernel"]["Quirks"]["DisableLinkeditJettison"] = True
 
-        # Preserve Apple T2 hardware invariants: native SMBIOS/DataHub pass-through by default,
-        # intact AppleVTD IOMMU for SEPM/BCE/Audio/ANS2 DMA, and T2-safe Booter quirks.
-        if utilities.is_t2_mac(self.model, self.constants):
-            self.config["Booter"]["Quirks"]["ProtectSecureBoot"] = True
-            self.config["Booter"]["Quirks"]["ForceBooterSignature"] = True
-            self.config["Kernel"]["Quirks"]["DisableIoMapper"] = False
-            self.config["Kernel"]["Quirks"]["DisableIoMapperMapping"] = False
-            self.config["Kernel"]["Quirks"]["PanicNoKextDump"] = True
-            self.config["Kernel"]["Quirks"]["CustomSMBIOSGuid"] = False
-            self.config["PlatformInfo"]["Automatic"] = False
-            self.config["PlatformInfo"]["UpdateSMBIOS"] = False
-            self.config["PlatformInfo"]["UpdateDataHub"] = False
-            self.config["PlatformInfo"]["UpdateNVRAM"] = False
-            self.config["UEFI"]["ProtocolOverrides"]["DataHub"] = False
+        self.config["Booter"]["Quirks"]["ProtectSecureBoot"] = True
+        self.config["Booter"]["Quirks"]["ForceBooterSignature"] = True
+        self.config["Kernel"]["Quirks"]["DisableIoMapper"] = False
+        self.config["Kernel"]["Quirks"]["DisableIoMapperMapping"] = False
+        self.config["Kernel"]["Quirks"]["PanicNoKextDump"] = True
+        self.config["Kernel"]["Quirks"]["CustomSMBIOSGuid"] = False
+        self.config["PlatformInfo"]["Automatic"] = False
+        self.config["PlatformInfo"]["UpdateSMBIOS"] = False
+        self.config["PlatformInfo"]["UpdateDataHub"] = False
+        self.config["PlatformInfo"]["UpdateNVRAM"] = False
+        self.config["UEFI"]["ProtocolOverrides"]["DataHub"] = False
 
-        # macOS Sequoia support for Lilu plugins
+        # Enable Lilu plugins on macOS Tahoe
         self.config["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"]["boot-args"] += " -lilubetaall"
 
-        # Call support functions
-        for function in [
+        for builder_cls in (
             firmware.BuildFirmware,
-            wired.BuildWiredNetworking,
             wireless.BuildWirelessNetworking,
-            graphics_audio.BuildGraphicsAudio,
-            bluetooth.BuildBluetooth,
-            storage.BuildStorage,
-            smbios.BuildSMBIOS,
             security.BuildSecurity,
-            misc.BuildMiscellaneous
-        ]:
-            function(self.model, self.constants, self.config)
+            misc.BuildMiscellaneous,
+        ):
+            builder_cls(self.model, self.constants, self.config)
 
-        # Work-around ocvalidate
         if self.constants.validate is False:
             logging.info("- Adding bootmgfw.efi BlessOverride")
             self.config["Misc"]["BlessOverride"] += ["\\EFI\\Microsoft\\Boot\\bootmgfw.efi"]
 
-
     def _generate_base(self) -> None:
         """
-        Generate OpenCore base folder and config
+        Extract base OpenCore archive and copy config.plist template.
         """
-
         if not Path(self.constants.build_path).exists():
             logging.info("Creating build folder")
             Path(self.constants.build_path).mkdir()
@@ -131,17 +113,15 @@ class BuildOpenCore:
         shutil.copy(self.constants.opencore_zip_source, self.constants.build_path)
         zipfile.ZipFile(self.constants.opencore_zip_copied).extractall(self.constants.build_path)
 
-        # Setup config.plist for editing
         logging.info("- Adding config.plist for OpenCore")
         shutil.copy(self.constants.plist_template, self.constants.oc_folder)
-        self.config = plistlib.load(Path(self.constants.plist_path).open("rb"))
-
+        with Path(self.constants.plist_path).open("rb") as handle:
+            self.config = plistlib.load(handle)
 
     def _set_revision(self) -> None:
         """
-        Set revision information in config.plist
+        Populate revision metadata in config.plist and OpenCore NVRAM.
         """
-
         self.config["#Revision"]["Build-Version"] = f"{self.constants.patcher_version} - {date.today()}"
         if not self.constants.custom_model:
             self.config["#Revision"]["Build-Type"] = "OpenCore Built on Target Machine"
@@ -152,37 +132,25 @@ class BuildOpenCore:
             self.config["#Revision"]["Build-Type"] = "OpenCore Built for External Machine"
         self.config["#Revision"]["OpenCore-Version"] = f"{self.constants.opencore_version} - {'DEBUG' if self.constants.opencore_debug is True else 'RELEASE'}"
         self.config["#Revision"]["Original-Model"] = self.model
+        self.config["#Revision"]["Spoofed-Model"] = f"{self.model} - None"
         self.config["NVRAM"]["Add"]["4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102"]["OCLP-Version"] = f"{self.constants.patcher_version}"
         self.config["NVRAM"]["Add"]["4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102"]["OCLP-Model"] = self.model
 
-
     def _save_config(self) -> None:
         """
-        Save config.plist to disk
+        Write config.plist to disk.
         """
-
-        plistlib.dump(self.config, Path(self.constants.plist_path).open("wb"), sort_keys=True)
-
+        with Path(self.constants.plist_path).open("wb") as handle:
+            plistlib.dump(self.config, handle, sort_keys=True)
 
     def _build_opencore(self) -> None:
         """
-        Kick off the build process
-
-        This is the main function:
-        - Generates the OpenCore configuration
-        - Cleans working directory
-        - Signs files
-        - Validates generated EFI
+        Generate, clean, optionally vault, and validate the OpenCore EFI bundle.
         """
-
-        # Generate OpenCore Configuration
         self._build_efi()
-        if self.constants.allow_oc_everywhere is False or self.constants.allow_native_spoofs is True or (self.constants.custom_serial_number != "" and self.constants.custom_board_serial_number != ""):
-            smbios.BuildSMBIOS(self.model, self.constants, self.config).set_smbios()
         support.BuildSupport(self.model, self.constants, self.config).cleanup()
         self._save_config()
 
-        # Post-build handling
         support.BuildSupport(self.model, self.constants, self.config).sign_files()
         support.BuildSupport(self.model, self.constants, self.config).validate_pathing()
 

@@ -16,11 +16,6 @@ from datetime import datetime
 
 from .. import constants
 
-from . import (
-    analytics_handler,
-    global_settings
-)
-
 
 class InitializeLoggingSupport:
     """
@@ -181,7 +176,7 @@ class InitializeLoggingSupport:
         Start logging, used as easily identifiable start point in logs
         """
 
-        str_msg = f"# OpenCore Legacy Patcher ({self.constants.patcher_version}) #"
+        str_msg = f"# {self.constants.patcher_name} ({self.constants.patcher_version}) #"
         str_len = len(str_msg)
 
         logging.info('#' * str_len)
@@ -222,7 +217,7 @@ class InitializeLoggingSupport:
             except ImportError:
                 return
 
-            error_msg = f"OpenCore Legacy Patcher encountered the following internal error:\n\n"
+            error_msg = f"{self.constants.patcher_name} encountered the following internal error:\n\n"
             error_msg += f"{type.__name__}: {value}"
             if tb:
                 error_msg += f"\n\n{traceback.extract_tb(tb)[-1]}"
@@ -231,7 +226,7 @@ class InitializeLoggingSupport:
 
             # Ask user if they want to send crash report
             try:
-                result = applescript.AppleScript(f'display dialog "{error_msg}" with title "OpenCore Legacy Patcher ({self.constants.patcher_version})" buttons {{"Yes", "No"}} default button "Yes" with icon caution').run()
+                result = applescript.AppleScript(f'display dialog "{error_msg}" with title "{self.constants.patcher_name} ({self.constants.patcher_version})" buttons {{"Yes", "No"}} default button "Yes" with icon caution').run()
             except Exception as e:
                 logging.error(f"Failed to display crash report dialog: {e}")
                 return

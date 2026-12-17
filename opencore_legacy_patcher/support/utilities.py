@@ -17,20 +17,17 @@ import binascii
 import plistlib
 import threading
 import subprocess
-import py_sip_xnu
+try:
+    import py_sip_xnu
+except ImportError:
+    py_sip_xnu = None
 
 from pathlib import Path
 from typing import Callable, Optional, Union
 
-from .. import constants
-
 from ..detections import ioreg
 
-from ..datasets import (
-    model_array,
-    os_data,
-    sip_data
-)
+from ..datasets import model_array
 
 
 def is_t2_mac(model: str, constants_obj=None) -> bool:
@@ -50,11 +47,16 @@ def is_unsupported_t2_mac(model: str) -> bool:
 
 
 def t2_only_unsupported_message(model: str) -> str:
-    """Return a consistent error message when a non-T2 model is targeted in this T2-only release."""
+    """Return a consistent error message when a non-supported model is targeted."""
     supported = ", ".join(model_array.T2TahoeDroppedMacs)
+    if model in model_array.T2NativeTahoeMacs:
+        return (
+            f"Model '{model}' natively supports macOS Tahoe and does not require OpenCore Legacy Patcher T2. "
+            f"Supported targets are the 10 Tahoe-dropped Apple T2 Macs ({supported})."
+        )
     return (
-        f"Model '{model}' is not an Apple T2 Mac. "
-        f"This T2-OCLP-RnD release only supports Apple T2 Intel Macs ({supported}). "
+        f"Model '{model}' is not a supported Tahoe-dropped Apple T2 Mac. "
+        f"OpenCore Legacy Patcher T2 only supports Tahoe-dropped Apple T2 Intel Macs ({supported}). "
         "For non-T2 Macs, use https://github.com/cook0001/OpenCore-Legacy-Patcher."
     )
 
@@ -553,32 +555,31 @@ def check_if_root_is_apfs_snapshot():
     return is_snapshotted
 
 
-def check_seal():
-    # 'Snapshot Sealed' property is only listed on booted snapshots
-    sealed = subprocess.run(["/usr/sbin/diskutil", "apfs", "list"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if "Snapshot Sealed:           Yes" in sealed.stdout.decode():
-        return True
-    else:
+def check_seal() -> bool:
+    """Return True when the booted APFS root snapshot reports Snapshot Sealed: Yes."""
+    try:
+        sealed = subprocess.run(["/usr/sbin/diskutil", "apfs", "list"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except (OSError, subprocess.SubprocessError):
         return False
+    if sealed.returncode != 0:
+        return False
+    return "Snapshot Sealed:           Yes" in sealed.stdout.decode(errors="replace")
+
+
+def get_sip_status() -> Optional[int]:
+    """Return the active macOS SIP CSR bitmask (0x0 = fully enabled), or None if unavailable."""
+    if py_sip_xnu is None:
+        return None
+    try:
+        return int(py_sip_xnu.SipXnu().get_sip_status().value)
+    except Exception:
+        return None
+
 
 def check_filesystem_type():
     # Expected to return 'apfs' or 'hfs'
     filesystem_type = plistlib.loads(subprocess.run(["/usr/sbin/diskutil", "info", "-plist", "/"], stdout=subprocess.PIPE).stdout.decode().strip().encode())
     return filesystem_type["FilesystemType"]
-
-
-def csr_decode(os_sip):
-    sip_int = py_sip_xnu.SipXnu().get_sip_status().value
-    for i,  current_sip_bit in enumerate(sip_data.system_integrity_protection.csr_values):
-        if sip_int & (1 << i):
-            sip_data.system_integrity_protection.csr_values[current_sip_bit] = True
-
-    # Can be adjusted to whatever OS needs patching
-    sip_needs_change = all(sip_data.system_integrity_protection.csr_values[i] for i in os_sip)
-    if sip_needs_change is True:
-        return False
-    else:
-        return True
 
 
 def friendly_hex(integer: int):
@@ -658,49 +659,7 @@ def check_kext_loaded(bundle_id: str) -> str:
 
 
 def check_oclp_boot():
-    if get_nvram("OCLP-Version", "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102", decode=True):
-        return True
-    else:
-        return False
-
-
-def check_monterey_wifi():
-    IO80211ElCap = "com.apple.iokit.IO80211ElCap"
-    CoreCaptureElCap = "com.apple.driver.corecaptureElCap"
-    loaded_kexts: str = subprocess.run(["/usr/sbin/kextcache"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.decode()
-    if IO80211ElCap in loaded_kexts and CoreCaptureElCap in loaded_kexts:
-        return True
-    else:
-        return False
-
-
-def check_metal_support(device_probe, computer):
-    if computer.gpus:
-        for gpu in computer.gpus:
-            if (
-                (gpu.arch in [
-                    device_probe.NVIDIA.Archs.Tesla,
-                    device_probe.NVIDIA.Archs.Fermi,
-                    device_probe.NVIDIA.Archs.Maxwell,
-                    device_probe.NVIDIA.Archs.Pascal,
-                    device_probe.AMD.Archs.TeraScale_1,
-                    device_probe.AMD.Archs.TeraScale_2,
-                    device_probe.Intel.Archs.Iron_Lake,
-                    device_probe.Intel.Archs.Sandy_Bridge
-                    ]
-                )
-            ):
-                return False
-    return True
-
-
-def check_filevault_skip():
-    # Check whether we can skip FileVault check with Root Patching
-    nvram = get_nvram("OCLP-Settings", "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102", decode=True)
-    if nvram:
-        if "-allow_fv" in nvram:
-            return True
-    return False
+    return bool(get_nvram("OCLP-Version", "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102", decode=True))
 
 
 def check_secure_boot_model():
@@ -721,56 +680,6 @@ def check_ap_security_policy():
         # Ref: https://github.com/acidanthera/OpenCorePkg/blob/f7c1a3d483fa2535b6a62c25a4f04017bfeee09a/Include/Apple/Protocol/AppleImg4Verification.h#L27-L31
         return int.from_bytes(ap_security_policy_byte, byteorder="little")
     return 0
-
-def check_secure_boot_level():
-    if check_secure_boot_model() in constants.Constants().sbm_values:
-        # OpenCorePkg logic:
-        #   - If a T2 Unit is used with ApECID, will return 2
-        #   - Either x86legacy or T2 without ApECID, returns 1
-        #   - Disabled, returns 0
-        # Ref: https://github.com/acidanthera/OpenCorePkg/blob/f7c1a3d483fa2535b6a62c25a4f04017bfeee09a/Library/OcMainLib/OpenCoreUefi.c#L490-L502
-        #
-        # Genuine Mac logic:
-        #   - On genuine non-T2 Macs, they always return 0
-        #   - T2 Macs will return based on their Startup Policy (Full(2), Medium(1), Disabled(0))
-        # Ref: https://support.apple.com/en-us/HT208198
-        if check_ap_security_policy() != 0:
-            return True
-        else:
-            return False
-    return False
-
-
-def patching_status(os_sip, os):
-    # Detection for Root Patching
-    sip_enabled = True  #  System Integrity Protection
-    sbm_enabled = True  #  Secure Boot Status (SecureBootModel)
-    fv_enabled = True  #   FileVault
-    dosdude_patched = True
-
-    gen6_kext = "/System/Library/Extension/AppleIntelHDGraphics.kext"
-    gen7_kext = "/System/Library/Extension/AppleIntelHD3000Graphics.kext"
-
-
-    sbm_enabled = check_secure_boot_level()
-
-    if os > os_data.os_data.yosemite:
-        sip_enabled = csr_decode(os_sip)
-    else:
-        sip_enabled = False
-
-    if os > os_data.os_data.catalina and not check_filevault_skip():
-        # Assume non-OCLP Macs do not have our APFS seal patch
-        fv_status: str = subprocess.run(["/usr/bin/fdesetup", "status"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.decode()
-        if "FileVault is Off" in fv_status:
-            fv_enabled = False
-    else:
-        fv_enabled = False
-
-    if not (Path(gen6_kext).exists() and Path(gen7_kext).exists()):
-        dosdude_patched = False
-
-    return sip_enabled, sbm_enabled, fv_enabled, dosdude_patched
 
 
 clear = True
@@ -1005,37 +914,6 @@ def monitor_disk_output(disk):
     return tokens[-1]
 
 
-def get_preboot_uuid() -> str:
-    """
-    Get the UUID of the Preboot volume
-    """
-    args = ["/usr/sbin/ioreg", "-a", "-n", "chosen", "-p", "IODeviceTree", "-r"]
-    output = plistlib.loads(subprocess.run(args, stdout=subprocess.PIPE).stdout)
-    return output[0]["apfs-preboot-uuid"].strip(b"\0").decode()
-
-
-def block_os_updaters():
-    # Disables any processes that would be likely to mess with
-    # the root volume while we're working with it.
-    bad_processes = [
-        "softwareupdate",
-        "SoftwareUpdate",
-        "Software Update",
-        "MobileSoftwareUpdate",
-    ]
-    output = subprocess.check_output(["/bin/ps", "-ax"])
-    lines = output.splitlines()
-    for line in lines:
-        entry = line.split()
-        pid = entry[0].decode()
-        current_process = entry[3].decode()
-        for bad_process in bad_processes:
-            if bad_process in current_process:
-                if pid != "":
-                    logging.info(f"Killing Process: {pid} - {current_process.split('/')[-1]}")
-                    subprocess.run(["/bin/kill", "-9", pid])
-                    break
-
 def check_boot_mode():
     # Check whether we're in Safe Mode or not
     system_profiler = Path("/usr/sbin/system_profiler")
@@ -1051,62 +929,17 @@ def check_boot_mode():
         return None
 
 
-def fetch_staged_update(variant: str = "Update") -> tuple[str, str]:
-    """
-    Check for staged macOS update
-    Supported variants:
-    - Preflight
-    - Update
-    """
-
-    os_build   = None
-    os_version = None
-
-    update_config = f"/System/Volumes/Update/{variant}.plist"
-    if not Path(update_config).exists():
-        return (None, None)
-    try:
-        update_staged = plistlib.load(open(update_config, "rb"))
-    except:
-        return (None, None)
-    if "update-asset-attributes" not in update_staged:
-        return (None, None)
-
-    os_build   = update_staged["update-asset-attributes"]["Build"]
-    os_version = update_staged["update-asset-attributes"]["OSVersion"]
-
-    return os_version, os_build
-
-
 def check_cli_args():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--build", help="Build OpenCore", action="store_true", required=False)
-    parser.add_argument("--verbose", help="Enable verbose boot", action="store_true", required=False)
-    parser.add_argument("--debug_oc", help="Enable OpenCore DEBUG", action="store_true", required=False)
-    parser.add_argument("--debug_kext", help="Enable kext DEBUG", action="store_true", required=False)
-    parser.add_argument("--hide_picker", help="Hide OpenCore picker", action="store_true", required=False)
-    parser.add_argument("--disable_sip", help="Disable SIP", action="store_true", required=False)
-    parser.add_argument("--disable_smb", help="Disable SecureBootModel", action="store_true", required=False)
+    parser = argparse.ArgumentParser(
+        description="OpenCore Legacy Patcher T2 — OpenCore EFI builder and SSV-safe Wi-Fi helper for Tahoe-dropped Apple T2 Macs."
+    )
+    parser.add_argument("--build", help="Build OpenCore EFI configuration", action="store_true", required=False)
+    parser.add_argument("--model", action="store", help="Target Tahoe-dropped Apple T2 Mac model (e.g. MacBookAir8,2)", required=False)
+    parser.add_argument("--verbose", help="Enable verbose boot (-v)", action="store_true", required=False)
+    parser.add_argument("--debug_oc", help="Enable OpenCore DEBUG variant and logging", action="store_true", required=False)
+    parser.add_argument("--debug_kext", help="Enable DEBUG kexts and DebugEnhancer", action="store_true", required=False)
+    parser.add_argument("--hide_picker", help="Hide OpenCore boot picker", action="store_true", required=False)
     parser.add_argument("--vault", help="Enable OpenCore Vaulting", action="store_true", required=False)
-    parser.add_argument("--support_all", help="Allow OpenCore on natively supported Models", action="store_true", required=False)
-    parser.add_argument("--firewire", help="Enable FireWire Booting", action="store_true", required=False)
-    parser.add_argument("--nvme", help="Enable NVMe Booting", action="store_true", required=False)
-    parser.add_argument("--wlan", help="Enable Wake on WLAN support", action="store_true", required=False)
-    # parser.add_argument("--disable_amfi", help="Disable AMFI", action="store_true", required=False)
-    parser.add_argument("--moderate_smbios", help="Moderate SMBIOS Patching", action="store_true", required=False)
-    parser.add_argument("--disable_tb", help="Disable Thunderbolt on 2013-2014 MacBook Pros", action="store_true", required=False)
-    parser.add_argument("--force_surplus", help="Force SurPlus in all newer OSes", action="store_true", required=False)
-
-    # Building args requiring value values (ie. --model iMac12,2)
-    parser.add_argument("--model", action="store", help="Set custom model", required=False)
-    parser.add_argument("--disk", action="store", help="Specifies disk to install to", required=False)
-    parser.add_argument("--smbios_spoof", action="store", help="Set SMBIOS patching mode", required=False)
-
-    # sys_patch args
-    parser.add_argument("--patch_sys_vol", help="Patches root volume", action="store_true", required=False)
-    parser.add_argument("--unpatch_sys_vol", help="Unpatches root volume, EXPERIMENTAL", action="store_true", required=False)
-    parser.add_argument("--prepare_for_update", help="Prepares host for macOS update, ex. clean /Library/Extensions", action="store_true", required=False)
-    parser.add_argument("--cache_os", help="Caches patcher files (ex. KDKs) for incoming OS in Preflight.plist", action="store_true", required=False)
 
     # T2 SSV-safe Wi-Fi firmware staging and pre-flight args
     parser.add_argument("--t2_preflight", help="Run read-only Apple T2 pre-flight check against the live host", action="store_true", required=False)
@@ -1114,42 +947,17 @@ def check_cli_args():
     parser.add_argument("--t2_wifi_source", action="store", help="Explicit pre-Tahoe volume or firmware folder for --stage_t2_wifi", required=False)
     parser.add_argument("--t2_wifi_target", action="store", help="Target macOS volume root for --stage_t2_wifi (default /)", required=False)
 
-    # validation args
-    parser.add_argument("--validate", help="Runs Validation Tests for CI", action="store_true", required=False)
-
-    # OCPBP offline / Recovery args
-    parser.add_argument("--ocpbp", help="Launch OpenCore Post-Boot Patcher interactive Recovery TUI", action="store_true", required=False)
-    parser.add_argument("--target_vol", action="store", help="Path, disk identifier, UUID, or volume name of offline target macOS volume to patch", required=False)
-    parser.add_argument("--unpatch_target_vol", action="store", help="Path, disk identifier, UUID, or volume name of offline target macOS volume to unpatch", required=False)
-    parser.add_argument("--offline_assets_dir", action="store", help="Directory containing offline KDK, MetallibSupportPkg, AutoPkg-Assets, and Universal-Binaries payloads (defaults to /Volumes/OCPBP when mounted)", required=False)
-    parser.add_argument("--sync_esp", help="Rebuild and install root-patch-ready OpenCore EFI to internal ESP", action="store_true", required=False)
-    parser.add_argument("--esp_disk", action="store", help="Target internal EFI partition identifier for --sync_esp (e.g. disk0s1)", required=False)
-    parser.add_argument("--passphrase", action="store", help="FileVault passphrase or recovery key for unlocking an encrypted offline target volume", required=False)
-    parser.add_argument("--interactive_unlock", help="Prompt interactively for FileVault passphrase if target volume is locked", action="store_true", required=False)
-
-    # GUI args
-    parser.add_argument("--gui_patch", help="Starts GUI in Root Patcher", action="store_true", required=False)
-    parser.add_argument("--gui_unpatch", help="Starts GUI in Root Unpatcher", action="store_true", required=False)
-    parser.add_argument("--auto_patch", help="Check if patches are needed and prompt user", action="store_true", required=False)
+    # Validation and GUI launch args
+    parser.add_argument("--validate", help="Run OpenCore EFI validation suite for CI", action="store_true", required=False)
     parser.add_argument("--update_installed", help="Prompt user to finish updating via GUI", action="store_true", required=False)
     parser.add_argument("--reset_first_launch", help="Reset first launch status and show the welcome modal", action="store_true", required=False)
 
     args = parser.parse_args()
     if not (
         args.build or
-        args.patch_sys_vol or
-        args.unpatch_sys_vol or
         args.validate or
-        args.auto_patch or
-        args.prepare_for_update or
-        args.cache_os or
-        args.ocpbp or
-        args.target_vol or
-        args.unpatch_target_vol or
-        args.sync_esp or
         args.stage_t2_wifi or
         args.t2_preflight
     ):
         return None
-    else:
-        return args
+    return args

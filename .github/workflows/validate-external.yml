@@ -2,9 +2,17 @@ name: CI - Validation
 
 on:
   push:
+    branches:
+      - main
     paths-ignore:
       - 'docs/**'
+      - 'README.md'
   pull_request:
+    branches:
+      - main
+  schedule:
+    # Weekly Monday 12:00 UTC health check on main
+    - cron: '0 12 * * 1'
   workflow_dispatch:
   release:
     types: [published]
@@ -17,37 +25,101 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  lint:
+    name: Lint & Workflow Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ruff Python Lint
+        uses: astral-sh/ruff-action@v4
+        with:
+          args: check opencore_legacy_patcher ci_tooling tests .github/scripts
+
+      - name: Install and Verify actionlint
+        env:
+          ACTIONLINT_VERSION: "1.7.12"
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          base_url="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
+          tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          checksums="actionlint_${ACTIONLINT_VERSION}_checksums.txt"
+          curl -fsSL -o "${tmp}/${tarball}" "${base_url}/${tarball}"
+          curl -fsSL -o "${tmp}/${checksums}" "${base_url}/${checksums}"
+          (cd "${tmp}" && sha256sum --ignore-missing -c "${checksums}")
+          tar -xzf "${tmp}/${tarball}" -C "${tmp}" actionlint
+          sudo install -m 0755 "${tmp}/actionlint" /usr/local/bin/actionlint
+          rm -rf "${tmp}"
+          actionlint -version
+
+      - name: Lint GitHub Actions Workflows
+        run: actionlint -color
+
   unit-tests:
     name: Unit Tests (Linux)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
           python-version: '3.11'
+
       - name: Install pure-Python dependencies
         run: python3 -m pip install packaging py_sip_xnu requests
+
       - name: Run unit test suite
         run: python3 -m unittest discover -s tests -v
-      - name: Compile-check source and tests
-        run: python3 -m compileall -q opencore_legacy_patcher tests
+
+      - name: Compile-check source, tooling, and tests
+        run: python3 -m compileall -q opencore_legacy_patcher ci_tooling tests OpenCore-Patcher-GUI.command Build-Project.command
 
   build:
     name: Validate (macOS)
     runs-on: macos-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+
       - name: Install Python
         uses: actions/setup-python@v7
         with:
           python-version: '3.11'
           cache: 'pip'
+
       - name: Install Dependencies
         run: python3 -m pip install -r requirements.txt
+
       - name: Run unit test suite
         run: python3 -m unittest discover -s tests -v
-      - name: Validate GUI Entry
+
+      - name: Validate T2 OpenCore Builds
         run: python3 OpenCore-Patcher-GUI.command --validate
-      - name: Validate Headless ocpbp CLI Entry
-        run: python3 ocpbp_cli.py --validate
+
+      - name: Packaging & DMG Smoke Check
+        run: |
+          python3 - <<'PY'
+          import py_compile
+          from pathlib import Path
+          from ci_tooling.build_modules import disk_images, package_scripts
+
+          py_compile.compile("OpenCore-Patcher-GUI.spec", doraise=True)
+          scripts = package_scripts.GenerateScripts()
+          for name, fn in (
+              ("preinstall", scripts.preinstall_pkg),
+              ("postinstall", scripts.postinstall_pkg),
+              ("uninstall", scripts.uninstall),
+          ):
+              out = fn()
+              assert out.startswith("#!/bin/zsh --no-rcs\n"), f"{name} unexpected shebang"
+
+          disk_images.GenerateDiskImages(reset_dmg_cache=True).generate()
+          dmg = Path("payloads.dmg")
+          assert dmg.is_file(), "payloads.dmg was not generated"
+          print(f"payloads.dmg OK ({dmg.stat().st_size / (1024 * 1024):.2f} MB)")
+          dmg.unlink()
+          PY

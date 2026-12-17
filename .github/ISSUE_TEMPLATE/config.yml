@@ -1,11 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: T2 OCLP R&D Collection Thread
-    url: https://github.com/cook0001/T2-OCLP-RnD/issues/1
-    about: Post T2 Mac diagnostic bundles in the pinned collection thread.
-  - name: Main OpenCore Legacy Patcher Fork (Non-T2 Issues)
+  - name: OpenCore Legacy Patcher T2 Guide & Downloads
+    url: https://t2oclp.patchcraft.dev/
+    about: Supported Tahoe-dropped T2 Macs, setup guide, SSV-safe Wi-Fi staging, and downloads.
+  - name: Main OpenCore Legacy Patcher Fork (Non-T2 Macs)
     url: https://github.com/cook0001/OpenCore-Legacy-Patcher/issues
-    about: Report general non-T2 OCLP issues on the main fork repository.
-  - name: OCLP PatchCraft R&D & Downloads
-    url: https://oclp.patchcraft.dev/
-    about: Status, hardware tracks, and downloads for the PatchCraft OCLP fork.
+    about: Report issues for non-T2 Macs on the main fork repository.

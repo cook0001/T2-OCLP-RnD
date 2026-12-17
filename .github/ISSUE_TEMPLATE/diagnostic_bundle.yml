@@ -20,9 +20,8 @@ body:
         - Building or installing OpenCore EFI
         - macOS installer download or USB creation
         - Booting macOS (pre-login / kernel panic)
-        - Post-install root patching
-        - Graphics / Metal / OpenCL / Video acceleration
-        - Wi-Fi / Bluetooth / Audio / USB / Hardware
+        - T2 Pre-Flight or SSV-safe Wi-Fi staging (BCM4355 / BCM4377b)
+        - BridgeAudio / Touch ID / FileVault / Sleep / Wake
         - GUI / Settings / Updater
         - Other
     validations:
@@ -44,12 +43,12 @@ body:
     id: summary_snippet
     attributes:
       label: System summary (from SUMMARY.md)
-      description: Paste the "Paste-Ready GitHub Issue Snippet" block from `SUMMARY.md` inside your zip (or list your Mac model, macOS version/build, and OCLP version).
+      description: Paste the "Paste-Ready GitHub Issue Snippet" block from `SUMMARY.md` inside your zip (or list your T2 Mac model, macOS version/build, bridgeOS build, and app version).
       placeholder: |
-        Model: MacPro6,1 (SMBIOS: MacPro6,1, OCLP Build: MacPro6,1)
+        Model: MacBookAir8,2 (SMBIOS: MacBookAir8,2, OCLP Build: MacBookAir8,2)
         macOS: 26.x (25Gxxx) | XNU 25.x.x
         Booted OC / OCLP: ...
-        Root Patches: ...
+        SIP / SSV: ...
       render: text
     validations:
       required: true
@@ -58,7 +57,7 @@ body:
     id: problem
     attributes:
       label: What happened?
-      description: Describe the issue, steps to reproduce, and any non-default OCLP settings, KDK versions, or third-party kexts.
+      description: Describe the issue, steps to reproduce, and any non-default OpenCore settings or Startup Security Utility settings.
     validations:
       required: true
 
@@ -77,5 +76,5 @@ body:
       options:
         - label: I attached all generated `patchcraft-diag-*.zip` files (or included a download link if larger than 25 MB).
           required: true
-        - label: I am reporting an issue or submitting T2 R&D data on `cook0001/T2-OCLP-RnD`.
+        - label: I am reporting an issue on a Tahoe-dropped Apple T2 Mac in OpenCore Legacy Patcher T2 (`cook0001/T2-OCLP-RnD`).
           required: true

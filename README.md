@@ -1,262 +1,118 @@
-> [!IMPORTANT]
-> **Apple T2 Macs Only (`cook0001/T2-OCLP-RnD` / `rd/2018-mac-support`):** This repository ([t2oclp.patchcraft.dev](https://t2oclp.patchcraft.dev/)) is an **independent, unofficial R&D fork** of [dortania/OpenCore-Legacy-Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher) restricted strictly to **Intel Macs with the Apple T2 Security Chip** (`iMacPro1,1`, `MacBookAir8,1/8,2/9,1`, `MacBookPro15,1–15,4`, `MacBookPro16,3`, `Macmini8,1`). For non-T2 Macs (2007-2019), use [cook0001/OpenCore-Legacy-Patcher](https://github.com/cook0001/OpenCore-Legacy-Patcher) or upstream [dortania/OpenCore-Legacy-Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher).
-> This fork and its maintainer (Daniel Cook / `@cook0001`, PatchCraft) are independent and **not affiliated with, endorsed by, sponsored by, or supported by Dortania, Dhinak G, Mykola Grymalyuk, Acidanthera, or Apple Inc.**
->
-> * **Supported T2 Models**: [docs/MODELS.md](./docs/MODELS.md)
-> * **T2 Volunteer Kit & EFI Guide**: [t2-volunteer-kit/README.md](./t2-volunteer-kit/README.md)
-> * **Diagnostics App & Recovery Collector**: [PatchCraft Diagnostics](https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest) (`PatchCraft Diagnostics.app` + standalone `Collect-PatchCraft-Diagnostics.command`)
-> * **Bug reports & T2 R&D data**: [Collection Thread (Issue #1)](https://github.com/cook0001/T2-OCLP-RnD/issues/1) | [Issues](https://github.com/cook0001/T2-OCLP-RnD/issues) (do not ask Dortania or official upstream support channels for support with this fork)
-> * **Official upstream releases & docs**: [dortania/OpenCore-Legacy-Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher)
-> * **Attribution & Licenses ([BSD 4-Clause](./LICENSE.txt) / [THIRD-PARTY-NOTICES.txt](./THIRD-PARTY-NOTICES.txt) / [docs/LICENSE.md](./docs/LICENSE.md))**: *This product includes software developed by Dortania and OpenCore Legacy Patcher contributors.*
-> * **Open source & transparency**: All source code is public and inspectable (see [SOURCE.md](./SOURCE.md)).
+# OpenCore Legacy Patcher T2
 
-<div align="center">
-             <img src="docs/images/OC-Patcher.png" alt="OpenCore Patcher Logo" width="256" />
-             <h1>OpenCore Legacy Patcher</h1>
-</div>
+OpenCore Legacy Patcher T2 is a dedicated fork of [dortania/OpenCore-Legacy-Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher) focused exclusively on running **macOS 26 Tahoe** on the **10 Tahoe-dropped Intel Macs with the Apple T2 Security Chip** while keeping System Integrity Protection (SIP) enabled and the APFS Signed System Volume (SSV) sealed, with zero root volume patching.
+
+> [!IMPORTANT]
+> **Supported Hardware Only:** This release targets the 10 Tahoe-dropped Apple T2 Intel Macs (`iMacPro1,1`, `MacBookAir8,1`, `MacBookAir8,2`, `MacBookAir9,1`, `MacBookPro15,1`, `MacBookPro15,2`, `MacBookPro15,3`, `MacBookPro15,4`, `MacBookPro16,3`, `Macmini8,1`). Native Tahoe T2 Macs (2019-2020) and non-T2 Macs are not build targets. For non-T2 Intel Macs, use [cook0001/OpenCore-Legacy-Patcher](https://github.com/cook0001/OpenCore-Legacy-Patcher) or upstream [dortania/OpenCore-Legacy-Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher).
+>
+> This project is maintained independently by Daniel Cook (`@cook0001`, PatchCraft) and is not affiliated with, endorsed by, sponsored by, or supported by Dortania, Dhinak G, Mykola Grymalyuk, Acidanthera, or Apple Inc. Please open issues on [this repository](https://github.com/cook0001/T2-OCLP-RnD/issues) rather than contacting Dortania.
+
+* Documentation & downloads: [t2oclp.patchcraft.dev](https://t2oclp.patchcraft.dev/)
+* Supported models and verification status: [docs/MODELS.md](./docs/MODELS.md)
+* Diagnostics collector: [PatchCraft Diagnostics](https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest) (`PatchCraft Diagnostics.app` + standalone `Collect-PatchCraft-Diagnostics.command`)
+* Issues and troubleshooting: [GitHub Issues](https://github.com/cook0001/T2-OCLP-RnD/issues)
+* Building from source: [SOURCE.md](./SOURCE.md)
+* Privacy and licenses: [PRIVACY.md](./PRIVACY.md), [LICENSE.txt](./LICENSE.txt), [docs/LICENSE.md](./docs/LICENSE.md), [THIRD-PARTY-NOTICES.txt](./THIRD-PARTY-NOTICES.txt)
 
 > [!WARNING]
-> **Update Notice (`T2TahoeFixup 1.1.8` / `1.1.9`):** Always use the latest release bundling **`T2TahoeFixup 1.2.0` or newer** and rebuild/reinstall OpenCore before installing Safari or macOS Software Updates.
-> - **`T2TahoeFixup 1.1.8`** (such as `3.0.0-t2-beta.1` or `v1.1.8` volunteer EFIs): installing a Safari update (such as Safari 27.2) triggers a next-reboot `BORD: 13` / `ignite() returned 80` kernel panic when grafting the down-level Safari Cryptex (fixed in `1.1.9+`).
-> - **`T2TahoeFixup 1.1.9` and earlier** (such as `3.0.0-t2-beta.2`): macOS OTA updates (e.g., `26.7.3` -> `26.7.4`) abort during `VERIFY_START` with `MSU_ERR_CONTENT_HASHES (21)` (`SHA-256 mismatch for .../source/boot/BuildManifest.plist`) because the hash-verified OTA source manifest was patched in place (fixed in `1.2.0+`).
+> **Update Notice (`T2TahoeFixup 1.1.8` / `1.1.9`):** Always use a release bundling **`T2TahoeFixup 1.2.0` or newer** and rebuild/reinstall OpenCore before installing Safari or macOS Software Updates.
+> - `T2TahoeFixup 1.1.8`: installing a Safari update (such as Safari 27.2) triggers a next-reboot `BORD: 13` / `ignite() returned 80` kernel panic when grafting the down-level Safari Cryptex (fixed in `1.1.9+`).
+> - `T2TahoeFixup 1.1.9` and earlier: macOS OTA updates (such as `26.7.3` -> `26.7.4`) abort during `VERIFY_START` with `MSU_ERR_CONTENT_HASHES (21)` because the hash-verified OTA source manifest was patched in place (fixed in `1.2.0+`).
 
-A Python-based project revolving around [Acidanthera's OpenCorePkg](https://github.com/acidanthera/OpenCorePkg) and [Lilu](https://github.com/acidanthera/Lilu) for both running and unlocking features in macOS on supported and unsupported Macs.
+## Architecture and Capabilities
 
-Our project's main goal is to breathe new life into Macs no longer supported by Apple, allowing for the installation and usage of macOS Big Sur and newer on machines as old as 2007.
+* **OpenCore `1.0.9`** with Acidanthera `CR0.WP` write-unprotect fixes (`#673` / `#675`) for `iMacPro1,1` and strict T2 UEFI firmwares, plus `apfs_aligned.efi` for macOS 26 FileVault 2 boot support and `diags.efi` for `iMacPro1,1` 5K Dual DisplayPort chainloading
+* **`T2TahoeFixup 1.2.0`** ([cook0001/T2TahoeFixup](https://github.com/cook0001/T2TahoeFixup), BSD 3-Clause, `MinKernel = 25.0.0`) paired with the `x86legacyap` ARV root-hash `Booter -> Patch`, without `RestrictEvents.kext`
+* **No root patching**: SIP stays enabled (`0x0`), AMFI remains active, and the APFS Signed System Volume stays sealed, keeping FileVault 2, Touch ID, Apple Pay, hardware SEP, and native macOS OTA Software Updates intact
+* **Hardware T2 invariants**: `SecureBootModel = Disabled`, `DmgLoading = Any`, `ApECID = 0`, `DisableIoMapper = False`, `DisableIoMapperMapping = False`, native SMBIOS and DataHub pass-through (`UEFI -> ProtocolOverrides -> DataHub = False`), native Intel/AMD graphics and `AppleGraphicsDevicePolicy`, and clean boot-args (`keepsyms=1 -lilubetaall -no_compat_check`)
+* **SSV-safe T2 Wi-Fi (`BCM4355` and `BCM4377b`)**: bundles `T2WLANInjector 1.2.0` + `T2WLANHashstore 1.2.0` (`MinKernel = 25.0.0`) and verifies/stages user-owned local pre-Tahoe donor firmware into `/usr/local/share/firmware/wifi/` without modifying `/System`:
+  * `MacBookAir8,1` and `MacBookAir8,2` (`BCM4355`, `C-4355__s-C1`): macOS 12 Monterey and macOS 14 Sonoma verified SHA-256 donor manifests
+  * `MacBookAir9,1`, `MacBookPro15,4`, and `MacBookPro16,3` (`BCM4377b`, `C-4377__s-B3`): macOS 15.7.7 (`24G720`) verified SHA-256 donor manifest
+  * `iMacPro1,1`, `MacBookPro15,1`, `MacBookPro15,2`, `MacBookPro15,3`, and `Macmini8,1`: native `BCM4364` Wi-Fi supported out of the box in macOS Tahoe
+* **T2 Pre-Flight & Wi-Fi panel and CLI gate**: read-only checks for `AppleSecureBootPolicy == 0x00`, `apple-coprocessor-version == 0x20000`, `bridgeOS` train, `AppleVTD`, SIP, APFS SSV seal status, `BOSUpdateStarted`, `AppleFailedBootPolicy`, and Wi-Fi firmware staging status (`--t2_preflight` and `--stage_t2_wifi`)
 
-----------
+## System Requirements
 
-![GitHub all releases](https://img.shields.io/github/downloads/dortania/OpenCore-Legacy-Patcher/total?color=white&style=plastic) ![GitHub top language](https://img.shields.io/github/languages/top/dortania/OpenCore-Legacy-Patcher?color=4B8BBE&style=plastic) ![Discord](https://img.shields.io/discord/417165963327176704?color=7289da&label=discord&style=plastic)
-
-----------
-
-Noteworthy features of OpenCore Legacy Patcher:
-
-* Support for macOS Big Sur, Monterey, Ventura, Sonoma, Sequoia, and Tahoe
-* Native Over the Air (OTA) System Updates
-* Supports Penryn and newer Macs
-* Full support for WPA Wi-Fi and Personal Hotspot on BCM943224 and newer wireless chipsets
-* System Integrity Protection, FileVault 2, .im4m Secure Boot and Vaulting
-* Recovery OS, Safe Mode and Single-user Mode booting on non-native OSes
-* Unlocks features such as Sidecar and AirPlay to Mac even on native Macs
-* Enables enhanced SATA and NVMe power management on non-Apple storage devices
-* Zero firmware patching required (ie. APFS ROM patching)
-* Graphics acceleration for both Metal and non-Metal GPUs
-
-----------
-
-Note: Only clean-installs and upgrades are supported. macOS Big Sur installs already patched with other patchers, such as [Patched Sur](https://github.com/BenSova/Patched-Sur) or [bigmac](https://github.com/StarPlayrX/bigmac), cannot be used due to broken file integrity with APFS snapshots and SIP.
-
-* You can, however, reinstall macOS with this patcher and retain your original data
-
-Note 2: Currently, OpenCore Legacy Patcher officially supports patching to run macOS Big Sur through Tahoe installs. For older OSes, OpenCore may function; however, support is currently not provided from Dortania.
-
-* For macOS Mojave and Catalina support, we recommend the use of [dosdude1's patchers](http://dosdude1.com)
-
-## System & OS Requirements
-
-| Requirement | Supported / Recommended |
+| Requirement | Details |
 | :--- | :--- |
-| Host OS (running the app) | OS X 10.10 Yosemite or newer (`macOS 10.12 Sierra` or newer recommended for downloading installers and building OpenCore) |
-| Host OS (creating USB installers) | OS X 10.10+ for Big Sur and Monterey; OS X 10.11 El Capitan+ for Ventura; macOS 10.13 High Sierra+ for Sonoma, Sequoia, and Tahoe (Apple `createinstallmedia` limits) |
-| Host OS (post-install root patching) | macOS 11 Big Sur or newer booted on the target Intel Mac, or offline from macOS Recovery using the OCPBP USB variant |
-| Host CPU architecture | Universal2 (`x86_64` + `arm64`); Intel and Apple Silicon Macs can run the app to build external EFIs and USB installers targeting supported Apple T2 Macs |
-| Target macOS | macOS 26 Tahoe on Tahoe-dropped Apple T2 Intel Macs (with SIP enabled and APFS SSV sealed) |
-| Target Mac hardware | Apple T2 Intel Macs only, listed in [Supported Models](./docs/MODELS.md) (`iMacPro1,1`, `MacBookAir8,1/8,2/9,1`, `MacBookPro15,1-15,4`, `MacBookPro16,3`, `Macmini8,1`); non-T2 Macs are blocked in this release (use [cook0001/OpenCore-Legacy-Patcher](https://github.com/cook0001/OpenCore-Legacy-Patcher)) |
-| Target RAM | 3 GB minimum for macOS Sonoma and newer (4 GB+ recommended; 2 GB Macs cannot install or boot Sonoma+) |
-| Host free disk space | At least 2x installer size (~30-35 GB free for Sequoia/Tahoe, ~25-30 GB for Big Sur-Sonoma) to download and extract `InstallAssistant.pkg` |
-| USB flash drive | 32 GB or larger recommended for Sonoma, Sequoia, and Tahoe, and required for 3-partition OCPBP Recovery USBs (16 GB may fit Big Sur-Ventura) |
-| Runtime dependencies | Pre-built `.pkg` / `.app` releases require no Python or Xcode Command Line Tools; running from source requires Python 3.6+ from [python.org](https://www.python.org/downloads/macos/) (Python 3.11 recommended) |
+| Host OS (running the app) | macOS 10.13 High Sierra or newer recommended (Apple `createinstallmedia` for Tahoe requires High Sierra+) |
+| Host CPU architecture | Universal2 (`x86_64` + `arm64`); any Intel or Apple Silicon Mac can run the app to build external EFIs and USB installers by choosing a T2 Target Model in Settings or passing `--model <T2Model>` |
+| Target hardware | One of the 10 Tahoe-dropped Apple T2 Intel Macs listed in [docs/MODELS.md](./docs/MODELS.md) |
+| Target T2 preparation | Update to the latest native macOS release (`bridgeOS` `23P` or newer), and set Startup Security Utility in Recovery (`Command+R`) to **No Security** and **Allow booting from external or removable media** |
+| Host free disk space | ~35 GB free to download and extract macOS Tahoe `InstallAssistant.pkg` |
+| USB flash drive | 32 GB or larger |
+| Runtime dependencies | Pre-built `.pkg` / `.app` releases require no Python or Xcode Command Line Tools; source runs require Python 3.11 from [python.org](https://www.python.org/downloads/macos/) |
 
-Notes:
+## Running from Source and Building
 
-* Update the target Mac to its latest natively supported macOS release before upgrading so BootROM firmware is current.
-* Apple removed APFS Fusion Drive support in macOS Tahoe 26; split Fusion Drives onto a standalone SSD for Tahoe, or stay on macOS Sequoia 15 or earlier.
-* When upgrading a Mac running macOS 10.12 Sierra or earlier to Sonoma, Sequoia, or Tahoe, either step through High Sierra 10.13+ / Monterey 12 first or create the USB installer on another Mac running High Sierra 10.13 or newer.
-* On Macs with USB 1.1 internal input controllers (Penryn and select early models), an external USB 2.0 hub with a wired keyboard and mouse is required during macOS Ventura+ installation.
-
-## Getting Started
-
-To start using the project, please see our in-depth guide:
-
-* [OpenCore Legacy Patcher Guide](https://dortania.github.io/OpenCore-Legacy-Patcher/)
-
-## Support
-
-For issues, bug reports, or questions specific to builds from this independent fork, please open an issue on [cook0001/T2-OCLP-RnD Issues](https://github.com/cook0001/T2-OCLP-RnD/issues) rather than contacting upstream Dortania or official upstream support channels.
-
-This project is offered on an AS-IS basis, we do not guarantee support for any issues that may arise. However, there is a community server with other passionate users and developers that can aid you:
-
-* [OpenCore Patcher Paradise Discord Server](https://discord.gg/rqdPgH8xSN)
-  * Keep in mind that the Discord server is maintained by the community, so we ask everyone to be respectful.
-  * Please review our docs on [how to debug with OpenCore](https://dortania.github.io/OpenCore-Legacy-Patcher/DEBUG.html) to gather important information to help others with troubleshooting.
-
-## Running from source & Building
-
-To run the project from source, see here: [Build and run from source](./SOURCE.md)
-
-This repository builds two separate release variants from `rd/2018-mac-support`:
-
-* **Standard OCLP** (`OpenCore-Patcher.pkg`, `OpenCore-Patcher.app.zip`, `AutoPkg-Assets.pkg`): regular OpenCore Legacy Patcher without offline Recovery bundling.
-* **OCPBP-bundled OCLP** (`OpenCore-Patcher-OCPBP.pkg`, `OpenCore-Patcher-OCPBP.app.zip`, `AutoPkg-Assets-OCPBP.pkg`, `ocpbp-macos-universal2.zip`): includes the 3-partition offline Recovery USB creator and standalone headless `ocpbp` CLI/TUI. For the full Recovery workflow guide and OCPBP progress updates, see [ocpbp.patchcraft.dev](https://ocpbp.patchcraft.dev/) and [docs/OCPBP-ARCHITECTURE.md](./docs/OCPBP-ARCHITECTURE.md).
+See [SOURCE.md](./SOURCE.md) for Python setup and CLI usage.
 
 ```bash
-# Standard OCLP build
-python3 Build-Project.command --build-variant standard
+# Launch GUI
+python3 OpenCore-Patcher-GUI.command
 
-# OCPBP-bundled OCLP + standalone ocpbp build
-python3 Build-Project.command --build-variant ocpbp
+# Run read-only T2 pre-flight checks on a dropped T2 Mac
+python3 OpenCore-Patcher-GUI.command --t2_preflight
 
-# Build both variants
-python3 Build-Project.command --build-variant all
+# Stage verified local pre-Tahoe Wi-Fi firmware (SSV-safe)
+python3 OpenCore-Patcher-GUI.command --stage_t2_wifi
+
+# Build an OpenCore EFI from CLI (local or external target)
+python3 OpenCore-Patcher-GUI.command --build --model MacBookAir8,2
+
+# Build OpenCore-Patcher.app, OpenCore-Patcher.pkg, and OpenCore-Patcher-Uninstaller.pkg
+python3 Build-Project.command
 ```
 
-To test the OCPBP GUI workflow directly when running from source:
+## Verifying Releases and Build Provenance
+
+Official releases from this repository are Universal2, Apple Developer ID signed and notarized, accompanied by `SHA256SUMS.txt`, and attested with GitHub SLSA build provenance:
 
 ```bash
-OCLP_ENABLE_OCPBP=1 python3 OpenCore-Patcher-GUI.command
-```
-
-## Verifying Releases & Build Provenance
-
-All pre-built releases from this fork are Apple Developer ID signed and notarized, include `SHA256SUMS.txt`, and CI-built releases include GitHub SLSA build provenance attestations tying every artifact to its exact public source commit and workflow run:
-
-```bash
-# 1. Verify SHA-256 checksums against SHA256SUMS.txt
+# 1. Verify SHA-256 checksums
 shasum -a 256 -c --ignore-missing SHA256SUMS.txt
 
-# 2. Verify installer (.pkg) Developer ID signature, Gatekeeper assessment & Apple notarization ticket
+# 2. Verify installer (.pkg) Developer ID signature, Gatekeeper assessment, and notarization ticket
 pkgutil --check-signature OpenCore-Patcher.pkg
 spctl --assess --type install -vv OpenCore-Patcher.pkg
 xcrun stapler validate OpenCore-Patcher.pkg
 
-# 3. Verify standalone app (.app) signature, Gatekeeper assessment & Apple notarization ticket
+# 3. Verify standalone app (.app) signature, Gatekeeper assessment, and notarization ticket
 codesign --verify --deep --strict --verbose=2 OpenCore-Patcher.app
 spctl --assess --type execute -vv OpenCore-Patcher.app
 xcrun stapler validate OpenCore-Patcher.app
 
-# 4. Verify GitHub SLSA build provenance attestation (for CI-built releases)
+# 4. Verify GitHub SLSA build provenance attestation
 gh attestation verify OpenCore-Patcher.pkg --repo cook0001/T2-OCLP-RnD
 ```
 
-For `-OCPBP` builds, pass `OpenCore-Patcher-OCPBP.pkg` or the extracted `OpenCore-Patcher.app` in place of `OpenCore-Patcher.pkg`.
+## Support
 
-## Apple T2 macOS Tahoe Support (`rd/2018-mac-support`)
+Open bug reports and troubleshooting threads on [GitHub Issues](https://github.com/cook0001/T2-OCLP-RnD/issues). Community discussion is also available on the [OpenCore Patcher Paradise Discord](https://discord.gg/rqdPgH8xSN).
 
-This branch integrates the open-source Apple T2 Tahoe boot stack into OpenCore Legacy Patcher while keeping SIP enabled and the APFS Signed System Volume (SSV) sealed on T2 Macs (preserving FileVault, Touch ID, Apple Pay, and hardware SEP):
-
-* **OpenCore `1.0.9`** (Acidanthera `master` with `#673`/`#675` `CR0.WP` write-unprotect fixes for `iMacPro1,1` and strict T2 UEFI firmwares, plus `UEFI -> AppleInput -> SimpleTextInputEx = Disabled`)
-* **`T2TahoeFixup 1.2.0`** ([cook0001/T2TahoeFixup](https://github.com/cook0001/T2TahoeFixup), BSD-3-Clause, `MinKernel = 25.0.0`) paired with the `x86legacyap` ARV root-hash `Booter -> Patch`, without `RestrictEvents.kext` (includes the down-level Safari Cryptex `BORD: 13` fix, OTA `MSU_ERR_CONTENT_HASHES (21)` manifest skip fix, fail-closed Secure Boot policy gate, and tightened process matching)
-* **Hardware T2 invariants**: `SecureBootModel = Disabled`, `DmgLoading = Any`, `ApECID = 0`, `DisableIoMapper = False`, `DisableIoMapperMapping = False`, native SMBIOS/DataHub pass-through (`UEFI -> ProtocolOverrides -> DataHub = False`), native `AppleGraphicsDevicePolicy` and Intel/AMD drivers (omitting `WhateverGreen.kext`, `igfxonln=1`, and `agdpmod` on authentic-SMBIOS builds), no panic-halting `debug=` boot-args lacking `DB_REBOOT_ALWAYS (0x100000)` (keeping `keepsyms=1`), and no read-only `BridgeOSHardwareModel` NVRAM flash writes
-* **SSV-safe T2 Wi-Fi (`BCM4355` and `BCM4377b`)**: injects `T2WLANInjector 1.2.0` + `T2WLANHashstore 1.2.0` (`MinKernel = 25.0.0`) and provides `--stage_t2_wifi` to verify and stage local pre-Tahoe donor firmware into `/usr/local/share/firmware/wifi/` without modifying `/System` — covering `MacBookAir8,1` / `MacBookAir8,2` (`BCM4355`, `C-4355__s-C1`, macOS 12 Monterey and macOS 14 Sonoma donor sets) and `MacBookAir9,1` / `MacBookPro15,4` / `MacBookPro16,3` (`BCM4377b`, `C-4377__s-B3`, macOS 15.7.7 `24G720` donor set)
-* **Read-only T2 pre-flight gate**: checks `AppleSecureBootPolicy == 0x00`, `apple-coprocessor-version == 0x20000`, `bridgeOS` train, `AppleVTD`, `BOSUpdateStarted`, and `AppleFailedBootPolicy` before building OpenCore on a T2 Mac
-
-## Licenses & Third-Party Notices
+## Licenses and Third-Party Notices
 
 This repository is licensed under the [BSD 4-Clause License](./LICENSE.txt) (upstream Copyright (c) 2020-2025 Dhinak G, Mykola Grymalyuk, and individual contributors; fork modifications Copyright (c) 2026 Daniel Cook).
 
-Bundled third-party components (`OpenCorePkg 1.0.9`, `Lilu 1.7.2`, `T2TahoeFixup 1.2.0`, `T2WLANInjector 1.2.0`, `T2WLANHashstore 1.2.0`, `BlueToolFixup` / `BrcmPatchRAM`, `NVMeFix 1.1.3-PMFix`, `SimpleMSR`, `OpenSSL 3.1.3`, `GNU strings`, `wxPython`, and additional kexts/drivers/Python libraries) remain under their respective licenses. Complete verbatim notices are provided in [THIRD-PARTY-NOTICES.txt](./THIRD-PARTY-NOTICES.txt) and summarized in [docs/LICENSE.md](./docs/LICENSE.md), and are packaged inside every distributed `.app`, `.pkg`, standalone `ocpbp` bundle, and T2 volunteer EFI archive.
+*This product includes software developed by Dortania and OpenCore Legacy Patcher contributors.*
+
+Bundled third-party components (`OpenCorePkg 1.0.9`, `Lilu 1.7.2`, `DebugEnhancer 1.1.1`, `T2TahoeFixup 1.2.0`, `T2WLANInjector 1.2.0`, `T2WLANHashstore 1.2.0`, `OpenSSL 3.1.3`, `GNU Binutils 2.41 strings`, `wxPython 4.2.2`, and Python dependencies) remain under their respective licenses. Complete verbatim notices are in [THIRD-PARTY-NOTICES.txt](./THIRD-PARTY-NOTICES.txt), summarized in [docs/LICENSE.md](./docs/LICENSE.md), and packaged inside every distributed `.app` and `.pkg`.
 
 ## Credits
 
-### Fork Maintainer & T2 Contributors
+### Fork Maintainer and T2 Contributors
 
 * [Daniel Cook (cook0001)](https://github.com/cook0001)
-  * Maintainer of [cook0001/T2-OCLP-RnD](https://github.com/cook0001/T2-OCLP-RnD) ([t2oclp.patchcraft.dev](https://t2oclp.patchcraft.dev/)), [cook0001/OpenCore-Legacy-Patcher](https://github.com/cook0001/OpenCore-Legacy-Patcher), and [cook0001/T2TahoeFixup](https://github.com/cook0001/T2TahoeFixup)
-  * T2 Tahoe OpenCore 1.0.9 integration, ARV `x86legacyap` Booter patch, native DataHub/AGDP/IOMMU preservation, SSV-safe `T2WLAN` Wi-Fi firmware staging, and read-only T2 pre-flight gate
-  * [OpenCore Post-Boot Patcher (OCPBP)](https://ocpbp.patchcraft.dev/) offline Recovery USB creator, headless Recovery CLI/TUI, and dual-variant build integration
-  * Single-window wxPython GUI rework, HTTP download retry/resume, legacy DMG keyblob compatibility, and Universal2 Developer ID signing/notarization
+  * Maintainer of OpenCore Legacy Patcher T2 ([t2oclp.patchcraft.dev](https://t2oclp.patchcraft.dev/)), [cook0001/OpenCore-Legacy-Patcher](https://github.com/cook0001/OpenCore-Legacy-Patcher), and [cook0001/T2TahoeFixup](https://github.com/cook0001/T2TahoeFixup)
+  * T2 Tahoe OpenCore 1.0.9 integration, ARV `x86legacyap` Booter patch, native DataHub/AGDP/IOMMU preservation, SSV-safe `T2WLAN` Wi-Fi firmware staging, read-only T2 pre-flight gate, single-window wxPython GUI rework, and Universal2 Developer ID signing/notarization
 * Matteo Iaccarino
-  * Original author of `T2TahoeFixup` (BSD-3-Clause)
+  * Original author of `T2TahoeFixup` (BSD 3-Clause)
 * [Yan Zhaltkevich](https://github.com/yan-zhaltkevich)
   * `T2TahoeFixup` manifest parser, security hardening, and host unit test contributions
 
 ### Upstream OpenCore Legacy Patcher Contributors
 
-* [Acidanthera](https://github.com/Acidanthera)
-  * OpenCorePkg, as well as many of the core kexts and tools
-* [DhinakG](https://github.com/DhinakG)
-  * Main co-author
-* [Khronokernel](https://github.com/Khronokernel)
-  * Main co-author
-* [Ausdauersportler](https://github.com/Ausdauersportler)
-  * iMacs Metal GPUs Upgrade Patch set and documentation
-  * Great amounts of help with debugging, and code suggestions
-* [vit9696](https://github.com/vit9696)
-  * Endless amount of help troubleshooting, determining fixes and writing patches
-* [EduCovas](https://github.com/covasedu)
-  * macOS Tahoe patch set
-  * [non-Metal patch set](https://github.com/moraea/non-metal-frameworks) for nVidia Tesla/Fermi/Maxwell/Pascal, AMD TeraScale 1/2, and Intel Core 1st/2nd Generation GPUs
-  * [3802 Metal patch set](https://github.com/moraea/misc-patches/tree/main/3802-Metal-15) and [MetallibSupportPkg](https://github.com/dortania/MetallibSupportPkg) for nVidia Kepler and Intel Core 3rd/4th Generation GPUs
-  * Metal bundle patches and shims for [nVidia Kepler](https://github.com/moraea/misc-patches/tree/main/Kepler%2013%2B), [AMD GCN 1 - 4](https://github.com/moraea/misc-patches/tree/main/GCN%2013%2B), and [AMD GCN 5 (Vega)](https://github.com/moraea/misc-patches/tree/main/vega%2013%2B)
-  * [IOSurface offset patches](https://github.com/moraea/misc-patches/tree/main/Sonoma%2014.4%20IOSurface) for nVidia Kepler, AMD GCN 1 - 5, and Intel Core 3rd - 6th Generation GPUs
-  * [legacy Wi-Fi patch set](https://github.com/moraea/unsupported-wifi-patches) restores functionality for Wi-Fi cards in all 2007 - 2017 models
-  * [T1 patch set](https://github.com/moraea/misc-patches/tree/main/T1-Patch) restores Touch ID, Apple Pay, and other secure functionality in 2016 - 2017 models
-  * AppleGVA downgrade for accelerated video decoding on 2012 - 2016 models
-  * OpenCL and OpenGL downgrade for AMD GCN
-  * [USB 1 patch](https://github.com/moraea/misc-patches/tree/main/IOUSBHostFamily-14.4)
-* [ASentientHedgehog](https://github.com/moosethegoose2213)
-  * [non-Metal patch set](https://github.com/moraea/non-metal-frameworks) for nVidia Tesla/Fermi/Maxwell/Pascal, AMD TeraScale 1/2, and Intel Core 1st/2nd Generation GPUs
-* [ASentientBot](https://github.com/ASentientBot)
-  * macOS Tahoe patch set
-  * 3802 MTLCompiler, 31001 MTLCompiler, T1, WiFi patch sets
-  * [dsce](https://github.com/moraea/dsce) and [shared code](https://github.com/moraea/moraea-common) used by some other patches
-* [cdf](https://github.com/cdf)
-  * Mac Pro on OpenCore Patch set and documentation
-  * [Innie](https://github.com/cdf/Innie) and [NightShiftEnabler](https://github.com/cdf/NightShiftEnabler)
-* [Syncretic](https://forums.macrumors.com/members/syncretic.1173816/)
-  * [AAAMouSSE](https://forums.macrumors.com/threads/mp3-1-others-sse-4-2-emulation-to-enable-amd-metal-driver.2206682/), [telemetrap](https://forums.macrumors.com/threads/mp3-1-others-sse-4-2-emulation-to-enable-amd-metal-driver.2206682/post-28447707) and [SurPlus](https://github.com/reenigneorcim/SurPlus)
-* [dosdude1](https://github.com/dosdude1)
-  * Main author of the [original GUI](https://github.com/dortania/OCLP-GUI)
-  * Development of previous patchers, laying out much of what needs to be patched
-* [parrotgeek1](https://github.com/parrotgeek1)
-  * [VMM Patch Set](https://github.com/dortania/OpenCore-Legacy-Patcher/blob/4a8f61a01da72b38a4b2250386cc4b497a31a839/payloads/Config/config.plist#L1222-L1281)
-* [BarryKN](https://github.com/BarryKN)
-  * Development of previous patchers, laying out much of what needs to be patched
-* [mario_bros_tech](https://github.com/mariobrostech) and the rest of the Unsupported Mac Discord
-  * Catalyst that started OpenCore Legacy Patcher
-* [arter97](https://github.com/arter97/)
-  * [SimpleMSR](https://github.com/arter97/SimpleMSR/) to disable firmware throttling in Nehalem+ MacBooks without batteries
-* [Mr.Macintosh](https://mrmacintosh.com)
-  * Endless hours helping architect and troubleshoot many portions of the project
-* [flagers](https://github.com/flagersgit)
-  * Aid with Nvidia Web Driver research and development
-  * [non-Metal patch set](https://github.com/moraea/non-metal-frameworks) for nVidia Tesla/Fermi/Maxwell/Pascal, AMD TeraScale 1/2, and Intel Core 1st/2nd Generation GPUs
-  * [Metal bundle interposer](https://github.com/moraea/misc-patches/tree/main/sequoia%2031001%20interposer) for AMD GCN 1 - 5 and Intel Core 5th/6th Generation GPUs
-  * LegacyRVPL, SnapshotIsKill, etc. to aid in rapid testing and development
-* [joevt](https://github.com/joevt)
-  * [FixPCIeLinkrate](https://github.com/joevt/joevtApps)
-* [Jazzzny](https://github.com/Jazzzny)
-  * Research and various contributions to the project
-  * UEFI Legacy XHCI research and development
-  * NVIDIA OpenCL research and development
-  * `MacBook5,2` research and development
-    * LegacyKeyboardInjector
-  * Pre-Ivy Bridge Aquantia Ethernet Patch
-  * Non-Metal Photo Booth Patch for Monterey+
-  * GUI and Backend Development
-    * Updater UI
-    * macOS Downloader UI
-    * Downloader UI
-    * USB Top Case probing
-    * Developer root patching
-  * Vaulting implementation
-  * macOS 15 3802 Helios Research
-  * UEFI bootx64.efi research
-  * universal2 build research
-  * Various documentation contributions
-* [crystall1nedev](https://github.com/crystall1nedev)
-  * Various patcher and PatcherSupportPkg contributions
-* Amazing users who've graciously donate hardware:
-  * [JohnD](https://forums.macrumors.com/members/johnd.53633/) - 2013 Mac Pro
-  * [SpiGAndromeda](https://github.com/SpiGAndromeda) - AMD Vega 64
-  * [turbomacs](https://github.com/turbomacs) - 2014 5k iMac
-  * [vinaypundith](https://forums.macrumors.com/members/vinaypundith.1212357/) - MacBook7,1
-   * [ThatStella7922](https://github.com/ThatStella7922) - 2017 13" MacBook Pro (A1708)
-  * zephar - 2008 Mac Pro
-  * jazo97 - 2011 15" MacBook Pro
-  * And others (reach out if we forgot you!)
-* MacRumors and Unsupported Mac Communities
-  * Endless testing and reporting issues
-* Apple
-  * for macOS and many of the kexts, frameworks and other binaries we reimplemented into newer OSes
+* [Acidanthera](https://github.com/Acidanthera) — OpenCorePkg, Lilu, DebugEnhancer, and core EFI/kernel tooling
+* [DhinakG](https://github.com/DhinakG) — Main upstream co-author
+* [Khronokernel](https://github.com/Khronokernel) — Main upstream co-author
+* [Ausdauersportler](https://github.com/Ausdauersportler), [vit9696](https://github.com/vit9696), [EduCovas](https://github.com/covasedu), [ASentientHedgehog](https://github.com/moosethegoose2213), [ASentientBot](https://github.com/ASentientBot), [cdf](https://github.com/cdf), [Syncretic](https://forums.macrumors.com/members/syncretic.1173816/), [dosdude1](https://github.com/dosdude1), [parrotgeek1](https://github.com/parrotgeek1), [BarryKN](https://github.com/BarryKN), [mario_bros_tech](https://github.com/mariobrostech), [arter97](https://github.com/arter97/), [Mr.Macintosh](https://mrmacintosh.com), [flagers](https://github.com/flagersgit), [joevt](https://github.com/joevt), [Jazzzny](https://github.com/Jazzzny), [crystall1nedev](https://github.com/crystall1nedev), and the MacRumors and Unsupported Mac communities

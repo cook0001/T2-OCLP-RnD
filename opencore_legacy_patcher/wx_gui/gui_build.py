@@ -1,5 +1,5 @@
 """
-gui_build.py: In-window UI for Building OpenCore
+gui_build.py: In-window UI for building OpenCore EFI for Tahoe-dropped Apple T2 Macs.
 """
 
 import wx
@@ -10,13 +10,13 @@ import traceback
 
 from .. import constants
 from ..efi_builder import build
-from ..support import t2_preflight, utilities
+from ..support import t2_preflight, t2_wifi_firmware, utilities
 from ..wx_gui import gui_support, gui_strings
 
 
 class BuildPanel(wx.Panel):
     """
-    Renders OpenCore build logs and post-build actions inside the main window
+    Renders OpenCore build logs and post-build actions inside the main window.
     """
 
     def __init__(self, parent: wx.Window, app, global_constants: constants.Constants) -> None:
@@ -43,6 +43,46 @@ class BuildPanel(wx.Panel):
         if self.constants.update_stage != gui_support.AutoUpdateStages.INACTIVE:
             self.constants.update_stage = gui_support.AutoUpdateStages.BUILDING
 
+    def _offer_wifi_staging_if_needed(self, target_model: str) -> tuple[bool, bool]:
+        """
+        On local builds for a dropped-Wi-Fi T2 Mac whose donor firmware is not yet staged,
+        offer SSV-safe Wi-Fi staging right before building.
+
+        Returns (should_continue_build, handled_wifi_prompt).
+        """
+        if self.constants.custom_model or self.constants.validate:
+            return True, False
+
+        verified_wifi = t2_wifi_firmware.get_verified_host_wifi_spec(self.constants.computer)
+        if verified_wifi is None or verified_wifi[0] != target_model:
+            return True, False
+
+        if t2_wifi_firmware.is_firmware_staged(target_model):
+            return True, False
+
+        _, chip, subdir = verified_wifi
+        dlg = wx.MessageDialog(
+            self.app,
+            gui_strings.BUILD["wifi_stage_msg"].format(model=target_model, chip=chip, subdir=subdir),
+            gui_strings.BUILD["wifi_stage_title"],
+            wx.YES_NO | wx.CANCEL | wx.ICON_WARNING,
+        )
+        dlg.SetYesNoCancelLabels(
+            gui_strings.BUILD["wifi_stage_now"],
+            gui_strings.BUILD["wifi_build_anyway"],
+            gui_strings.NAV["cancel"],
+        )
+        try:
+            choice = dlg.ShowModal()
+        finally:
+            dlg.Destroy()
+
+        if choice == wx.ID_CANCEL:
+            return False, True
+        if choice == wx.ID_YES:
+            gui_support.stage_t2_wifi_with_dialog(self.app, self.constants)
+        return True, True
+
     def start(self) -> None:
         self.app.set_busy(True, "building OpenCore")
         try:
@@ -52,12 +92,12 @@ class BuildPanel(wx.Panel):
 
             target_model = self.constants.custom_model or self.constants.computer.real_model
             host_model = self.constants.computer.real_model
-            if not utilities.is_t2_mac(target_model, self.constants):
+            if not utilities.is_unsupported_t2_mac(target_model):
                 msg = utilities.t2_only_unsupported_message(target_model)
                 logging.error(msg)
                 err_dlg = wx.MessageDialog(
                     self.app,
-                    f"{msg}\n\nOpen Settings to select an Apple T2 Target Model for an external build.",
+                    f"{msg}\n\nOpen Settings to select a Tahoe-dropped Apple T2 Target Model for an external build.",
                     "Unsupported Mac Model",
                     wx.OK | wx.ICON_ERROR,
                 )
@@ -85,8 +125,26 @@ class BuildPanel(wx.Panel):
                         err_dlg.Destroy()
                     self.log_panel.finish(enable_primary=False)
                     return
-                if preflight.warnings:
-                    summary = t2_preflight.format_preflight_summary(preflight)
+
+                should_continue, handled_wifi = self._offer_wifi_staging_if_needed(target_model)
+                if not should_continue:
+                    self.log_panel.finish(enable_primary=False)
+                    return
+
+                remaining_warnings = list(preflight.warnings)
+                if handled_wifi:
+                    remaining_warnings = [
+                        item for item in remaining_warnings
+                        if "/usr/local/share/firmware/wifi/" not in item
+                    ]
+
+                if remaining_warnings:
+                    filtered = t2_preflight.T2PreflightResult(
+                        status="warn",
+                        warnings=remaining_warnings,
+                        bridge_train=preflight.bridge_train,
+                    )
+                    summary = t2_preflight.format_preflight_summary(filtered)
                     logging.warning(f"T2 pre-flight warnings for {target_model}:\n{summary}")
                     warn_dlg = wx.MessageDialog(
                         self.app,
@@ -138,26 +196,10 @@ class BuildPanel(wx.Panel):
             wx.CallAfter(self.app.navigate, "install_oc")
 
     def _build(self) -> None:
-        import copy
-
         with gui_support.capture_logs(self.log_panel.text_box):
             try:
-                build_constants = self.constants
-                target_model = build_constants.custom_model or build_constants.computer.real_model
-                enforce_usb_efi = (
-                    bool(getattr(self.constants, "ocpbp_usb_efi_enforce", False))
-                    and not utilities.is_t2_mac(target_model, self.constants)
-                )
-                if enforce_usb_efi:
-                    from ..ocpbp import esp_sync
-                    build_constants = copy.copy(self.constants)
-                    esp_sync.enforce_constants_root_patch_flags(build_constants)
-
-                build.BuildOpenCore(target_model, build_constants)
-
-                if enforce_usb_efi:
-                    from ..ocpbp import esp_sync
-                    esp_sync.enforce_efi_config_flags(build_constants.plist_path)
+                target_model = self.constants.custom_model or self.constants.computer.real_model
+                build.BuildOpenCore(target_model, self.constants)
                 self.build_successful = True
             except Exception:
                 logging.error("An internal error occurred while building:\n")
@@ -165,5 +207,3 @@ class BuildPanel(wx.Panel):
                 if "TypeError: unsupported type: <class 'NoneType'>" in traceback.format_exc():
                     logging.error("If you continue to see this error, reset settings or delete:")
                     logging.error("Path: /Users/Shared/.com.dortania.opencore-legacy-patcher.plist")
-            finally:
-                self.constants.ocpbp_usb_efi_enforce = False

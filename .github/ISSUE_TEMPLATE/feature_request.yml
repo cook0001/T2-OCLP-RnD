@@ -1,13 +1,13 @@
 name: Feature request
-description: Propose hardware support, patch improvements, or UX changes for this OCLP fork
+description: Propose T2 hardware support, Wi-Fi staging, or UX improvements for OpenCore Legacy Patcher T2
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: Target Mac model, macOS version, or use case
-      description: Describe the hardware configuration or patching gap this addresses.
+      label: Target Apple T2 Mac model, macOS version, or use case
+      description: Describe the T2 hardware configuration or workflow gap this addresses.
     validations:
       required: true
 
@@ -15,6 +15,6 @@ body:
     id: proposal
     attributes:
       label: Proposed behavior or technical details
-      description: Outline the expected behavior, kext/patch approach, or UI change.
+      description: Outline the expected behavior, EFI/kext approach, or UI change.
     validations:
       required: true

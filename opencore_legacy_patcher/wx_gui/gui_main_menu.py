@@ -17,7 +17,7 @@ from io import BytesIO
 
 from .. import constants
 from ..support import global_settings, updates, utilities
-from ..datasets import os_data, css_data
+from ..datasets import css_data, model_array
 from ..wx_gui import gui_support, gui_strings, gui_download
 
 
@@ -31,7 +31,7 @@ class HomePanel(wx.Panel):
         self.app = app
         self.constants = global_constants
         self.build_button: wx.Button = None
-        self.patch_button: wx.Button = None
+        self.t2_tools_button: wx.Button = None
         self.update_button: wx.Button = None
         self.model_label: wx.StaticText = None
         self.status_label: wx.StaticText = None
@@ -82,11 +82,11 @@ class HomePanel(wx.Panel):
                 lambda: self.app.navigate("installer_choice"),
             ),
             (
-                "patch",
-                gui_strings.MAIN_MENU["patch_title"],
-                gui_strings.MAIN_MENU["patch_desc"],
+                "t2_tools",
+                gui_strings.MAIN_MENU["t2_tools_title"],
+                gui_strings.MAIN_MENU["t2_tools_desc"],
                 str(self.constants.icns_resource_path / "OC-Patch.icns"),
-                lambda: self.app.navigate("sys_patch_display"),
+                lambda: self.app.navigate("t2_tools"),
             ),
             (
                 "help",
@@ -120,8 +120,8 @@ class HomePanel(wx.Panel):
 
             if key == "build":
                 self.build_button = btn
-            elif key == "patch":
-                self.patch_button = btn
+            elif key == "t2_tools":
+                self.t2_tools_button = btn
 
         outer.Add(grid, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.ALL, 12)
         outer.AddStretchSpacer(1)
@@ -161,10 +161,12 @@ class HomePanel(wx.Panel):
             parts.append(f"macOS {os_ver} ({os_build})" if os_build else f"macOS {os_ver}")
         if self.constants.custom_model:
             parts.append(f"Target Override (Host: {self.constants.computer.real_model})")
-        elif utilities.is_t2_mac(self.constants.computer.real_model, self.constants):
-            parts.append("Host Model")
+        elif utilities.is_unsupported_t2_mac(self.constants.computer.real_model):
+            parts.append("Supported T2 Host")
+        elif self.constants.computer.real_model in model_array.T2NativeTahoeMacs:
+            parts.append("Native Tahoe T2 Host (Select Target Model in Settings)")
         else:
-            parts.append("Non-T2 Host (Select T2 Target Model in Settings)")
+            parts.append("Select T2 Target Model in Settings")
         oc_ver = getattr(self.constants.computer, "opencore_version", None)
         if oc_ver:
             parts.append(f"OpenCore {oc_ver}")
@@ -179,9 +181,8 @@ class HomePanel(wx.Panel):
             self.status_label.SetLabel(self._format_status_summary())
         if self.build_button is not None:
             self.build_button.Enable(gui_support.CheckProperties(self.constants).host_can_build())
-        if self.patch_button is not None:
-            host_is_t2 = utilities.is_t2_mac(self.constants.computer.real_model, self.constants)
-            self.patch_button.Enable(self.constants.detected_os >= os_data.os_data.big_sur and host_is_t2)
+        if self.t2_tools_button is not None:
+            self.t2_tools_button.Enable(True)
         self.Layout()
 
     def set_available_update(self, info: dict = None) -> None:
@@ -397,12 +398,9 @@ class MainFrame(wx.Frame):
         elif route == "install_oc":
             from ..wx_gui import gui_install_oc
             panel = gui_install_oc.InstallOCPanel(self.book, app=self, global_constants=self.constants)
-        elif route == "sys_patch_display":
-            from ..wx_gui import gui_sys_patch_display
-            panel = gui_sys_patch_display.SysPatchDisplayPanel(self.book, app=self, global_constants=self.constants)
-        elif route == "sys_patch_start":
-            from ..wx_gui import gui_sys_patch_start
-            panel = gui_sys_patch_start.SysPatchStartPanel(self.book, app=self, global_constants=self.constants, **kwargs)
+        elif route == "t2_tools":
+            from ..wx_gui import gui_t2_tools
+            panel = gui_t2_tools.T2ToolsPanel(self.book, app=self, global_constants=self.constants)
         elif route == "installer_choice":
             from ..wx_gui import gui_macos_installer_download
             panel = gui_macos_installer_download.macOSInstallerChoicePanel(self.book, app=self, global_constants=self.constants)
@@ -421,9 +419,6 @@ class MainFrame(wx.Frame):
         elif route == "update":
             from ..wx_gui import gui_update
             panel = gui_update.UpdatePanel(self.book, app=self, global_constants=self.constants, **kwargs)
-        elif route == "os_cache":
-            from ..wx_gui import gui_cache_os_update
-            panel = gui_cache_os_update.OSCachePanel(self.book, app=self, global_constants=self.constants)
         elif route in ("welcome", "credits"):
             panel = self._build_credits_panel(first_launch=(route == "welcome"))
         elif route == "changelog":
@@ -548,9 +543,9 @@ class MainFrame(wx.Frame):
             finally:
                 pop.Destroy()
             if not confirmed:
-                logging.info("Skipping OpenCore and root volume patch update...")
+                logging.info("Skipping OpenCore rebuild after update...")
                 return
-            logging.info("Updating OpenCore and root volume patches...")
+            logging.info("Rebuilding OpenCore after update...")
             self.constants.update_stage = gui_support.AutoUpdateStages.CHECKING
             self.navigate("build")
             return

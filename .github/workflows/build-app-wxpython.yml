@@ -3,18 +3,19 @@ name: CI - Build wxPython
 on:
   push:
     branches:
-      - rd/2018-mac-support
       - main
     paths-ignore:
       - 'docs/**'
       - 'README.md'
   pull_request:
     branches:
-      - rd/2018-mac-support
       - main
   workflow_dispatch:
   release:
     types: [published]
+
+permissions:
+  contents: read
 
 concurrency:
   group: build-app-wxpython-${{ github.ref }}
@@ -22,9 +23,10 @@ concurrency:
 
 jobs:
   build-app-wxpython:
-    name: Build Standard & OCPBP Universal2
-    if: github.event_name != 'release' || (!startsWith(github.ref_name, 'diagnostics-') && !startsWith(github.ref_name, '2018-volunteer-kit') && !startsWith(github.ref_name, 't2-volunteer-kit'))
+    name: Build Universal2 App & Packages
+    if: github.event_name != 'release' || !startsWith(github.ref_name, 'diagnostics-')
     runs-on: macos-latest
+    timeout-minutes: 45
     permissions:
       contents: write
       id-token: write
@@ -67,11 +69,8 @@ jobs:
       - name: Run Unit Test Suite
         run: /Library/Frameworks/Python.framework/Versions/3.11/bin/python3 -m unittest discover -s tests -v
 
-      - name: Validate Patcher Builds
-        run: |
-          PYTHON_BIN="/Library/Frameworks/Python.framework/Versions/3.11/bin/python3"
-          "$PYTHON_BIN" OpenCore-Patcher-GUI.command --validate
-          "$PYTHON_BIN" ocpbp_cli.py --validate
+      - name: Validate T2 OpenCore Builds
+        run: /Library/Frameworks/Python.framework/Versions/3.11/bin/python3 OpenCore-Patcher-GUI.command --validate
 
       - name: Import Developer ID Certificates
         env:
@@ -103,17 +102,22 @@ jobs:
           fi
 
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-          security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
+          EXISTING_KEYCHAINS=()
+          while IFS= read -r kc; do
+            kc="${kc#"${kc%%[![:space:]]*}"}"
+            kc="${kc//\"/}"
+            [ -n "$kc" ] && EXISTING_KEYCHAINS+=("$kc")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$KEYCHAIN_PATH" "${EXISTING_KEYCHAINS[@]}"
           security default-keychain -d user -s "$KEYCHAIN_PATH"
           security find-identity -v "$KEYCHAIN_PATH"
 
-      - name: Build Standard and OCPBP Variants
+      - name: Build Universal2 App and Packages
         run: |
           PYTHON_BIN="/Library/Frameworks/Python.framework/Versions/3.11/bin/python3"
           COMMIT_URL="${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}"
           COMMIT_DATE="$(git show -s --format=%ci HEAD)"
           BUILD_ARGS=(
-            --build-variant all
             --git-branch "${{ github.ref }}"
             --git-commit-url "${COMMIT_URL}"
             --git-commit-date "${COMMIT_DATE}"
@@ -129,73 +133,35 @@ jobs:
           fi
           "$PYTHON_BIN" Build-Project.command "${BUILD_ARGS[@]}"
 
-      - name: Verify Universal2 Architectures, Variant Isolation & Signatures
+      - name: Verify Universal2 Architecture and Signatures
         run: |
-          for bin in \
-            dist/ocpbp \
-            dist/OpenCore-Patcher.app/Contents/MacOS/OpenCore-Patcher \
-            dist/ocpbp-variant/OpenCore-Patcher.app/Contents/MacOS/OpenCore-Patcher \
-            dist/ocpbp-variant/OpenCore-Patcher.app/Contents/MacOS/ocpbp; do
-            archs="$(lipo -archs "$bin")"
-            echo "$bin: $archs"
-            if [[ "$archs" != *"x86_64"* || "$archs" != *"arm64"* ]]; then
-              echo "Expected universal2 (x86_64 + arm64) architectures for $bin, got: $archs" >&2
-              exit 1
-            fi
-          done
-
-          if [ -e dist/OpenCore-Patcher.app/Contents/MacOS/ocpbp ]; then
-            echo "Standard OpenCore-Patcher.app must not bundle Contents/MacOS/ocpbp" >&2
+          bin="dist/OpenCore-Patcher.app/Contents/MacOS/OpenCore-Patcher"
+          archs="$(lipo -archs "$bin")"
+          echo "$bin: $archs"
+          if [[ "$archs" != *"x86_64"* || "$archs" != *"arm64"* ]]; then
+            echo "Expected universal2 (x86_64 + arm64) architectures for $bin, got: $archs" >&2
             exit 1
           fi
 
-          /Library/Frameworks/Python.framework/Versions/3.11/bin/python3 - <<'PY'
-          import plistlib
-          from pathlib import Path
-
-          std = plistlib.loads(Path("dist/OpenCore-Patcher.app/Contents/Info.plist").read_bytes())
-          ocp = plistlib.loads(Path("dist/ocpbp-variant/OpenCore-Patcher.app/Contents/Info.plist").read_bytes())
-          assert std.get("OCPBPEnabled") is False, f"Expected standard OCPBPEnabled=False, got {std.get('OCPBPEnabled')}"
-          assert "OCPBPVersion" not in std, "Standard build must not define OCPBPVersion"
-          assert ocp.get("OCPBPEnabled") is True, f"Expected OCPBP OCPBPEnabled=True, got {ocp.get('OCPBPEnabled')}"
-          assert ocp.get("OCPBPVersion"), "OCPBP build must define OCPBPVersion"
-          PY
-
           if [ -n "$ORG_MAC_DEVELOPER_ID_APPLICATION_IDENTITY" ] && [ -n "$ORG_MAC_NOTARIZATION_APPLE_ID" ]; then
-            codesign --verify --deep --strict --verbose=2 dist/ocpbp
             codesign --verify --deep --strict --verbose=2 dist/OpenCore-Patcher.app
-            codesign --verify --deep --strict --verbose=2 dist/ocpbp-variant/OpenCore-Patcher.app
             xcrun stapler validate dist/OpenCore-Patcher.app
-            xcrun stapler validate dist/ocpbp-variant/OpenCore-Patcher.app
             xcrun stapler validate dist/OpenCore-Patcher.pkg
-            xcrun stapler validate dist/OpenCore-Patcher-OCPBP.pkg
             xcrun stapler validate dist/OpenCore-Patcher-Uninstaller.pkg
-            xcrun stapler validate dist/AutoPkg-Assets.pkg
-            xcrun stapler validate dist/AutoPkg-Assets-OCPBP.pkg
           fi
 
       - name: Archive Release Artifacts
         run: |
           mkdir -p release_artifacts
           ditto -c -k --sequesterRsrc --keepParent dist/OpenCore-Patcher.app release_artifacts/OpenCore-Patcher.app.zip
-          ditto -c -k --sequesterRsrc --keepParent dist/ocpbp-variant/OpenCore-Patcher.app release_artifacts/OpenCore-Patcher-OCPBP.app.zip
-          ditto -c -k --keepParent dist/ocpbp-standalone release_artifacts/ocpbp-macos-universal2.zip
           cp dist/OpenCore-Patcher.pkg release_artifacts/
-          cp dist/OpenCore-Patcher-OCPBP.pkg release_artifacts/
           cp dist/OpenCore-Patcher-Uninstaller.pkg release_artifacts/
-          cp dist/AutoPkg-Assets.pkg release_artifacts/
-          cp dist/AutoPkg-Assets-OCPBP.pkg release_artifacts/
           (
             cd release_artifacts
             shasum -a 256 \
               OpenCore-Patcher.pkg \
               OpenCore-Patcher.app.zip \
-              OpenCore-Patcher-Uninstaller.pkg \
-              AutoPkg-Assets.pkg \
-              OpenCore-Patcher-OCPBP.pkg \
-              OpenCore-Patcher-OCPBP.app.zip \
-              AutoPkg-Assets-OCPBP.pkg \
-              ocpbp-macos-universal2.zip > SHA256SUMS.txt
+              OpenCore-Patcher-Uninstaller.pkg > SHA256SUMS.txt
           )
           {
             echo "### Release Artifact SHA-256 Checksums"
@@ -217,36 +183,15 @@ jobs:
       - name: Upload Release Artifact Bundle
         uses: actions/upload-artifact@v7
         with:
-          name: OpenCore-Legacy-Patcher-Artifacts
+          name: OpenCore-Legacy-Patcher-T2-Artifacts
           path: release_artifacts/
           retention-days: 30
 
-      - name: Upload Standard OpenCore-Patcher.pkg (Nightly)
+      - name: Upload OpenCore-Patcher.pkg (Nightly)
         uses: actions/upload-artifact@v7
         with:
           name: OpenCore-Patcher.pkg
           path: dist/OpenCore-Patcher.pkg
-          retention-days: 30
-
-      - name: Upload OCPBP OpenCore-Patcher-OCPBP.pkg (Nightly)
-        uses: actions/upload-artifact@v7
-        with:
-          name: OpenCore-Patcher-OCPBP.pkg
-          path: dist/OpenCore-Patcher-OCPBP.pkg
-          retention-days: 30
-
-      - name: Upload Standard AutoPkg-Assets.pkg (Nightly)
-        uses: actions/upload-artifact@v7
-        with:
-          name: AutoPkg-Assets.pkg
-          path: dist/AutoPkg-Assets.pkg
-          retention-days: 30
-
-      - name: Upload OCPBP AutoPkg-Assets-OCPBP.pkg (Nightly)
-        uses: actions/upload-artifact@v7
-        with:
-          name: AutoPkg-Assets-OCPBP.pkg
-          path: dist/AutoPkg-Assets-OCPBP.pkg
           retention-days: 30
 
       - name: Attach Assets to Published GitHub Release
@@ -262,11 +207,6 @@ jobs:
             release_artifacts/OpenCore-Patcher.app.zip \
             release_artifacts/OpenCore-Patcher.pkg \
             release_artifacts/OpenCore-Patcher-Uninstaller.pkg \
-            release_artifacts/AutoPkg-Assets.pkg \
-            release_artifacts/OpenCore-Patcher-OCPBP.app.zip \
-            release_artifacts/OpenCore-Patcher-OCPBP.pkg \
-            release_artifacts/AutoPkg-Assets-OCPBP.pkg \
-            release_artifacts/ocpbp-macos-universal2.zip \
             release_artifacts/SHA256SUMS.txt \
             --clobber
 

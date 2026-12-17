@@ -1,9 +1,9 @@
 """
-gui_strings.py: Centralized user-facing UI strings for localization readiness
+gui_strings.py: Centralized user-facing UI strings for OpenCore Legacy Patcher T2.
 """
 
 
-APP_NAME = "OpenCore Legacy Patcher"
+APP_NAME = "OpenCore Legacy Patcher T2"
 
 NAV = {
     "return_main": "Return to Main Menu",
@@ -18,11 +18,11 @@ NAV = {
 
 MAIN_MENU = {
     "build_title": "Build and Install OpenCore",
-    "build_desc": "Build an OpenCore configuration and\ninstall it to an internal or USB drive.",
+    "build_desc": "Build a T2 OpenCore configuration and\ninstall it to an internal or USB drive.",
     "installer_title": "Create macOS Installer",
     "installer_desc": "Download macOS or flash an existing\ninstaller onto a USB drive.",
-    "patch_title": "Post-Install & T2 Status",
-    "patch_desc": "Verify sealed SSV status, run T2\npre-flight, or stage T2 Wi-Fi.",
+    "t2_tools_title": "T2 Pre-Flight & Wi-Fi",
+    "t2_tools_desc": "Check T2 readiness, SSV seal status,\nand stage SSV-safe Wi-Fi firmware.",
     "help_title": "Help & Resources",
     "help_desc": "Guides, troubleshooting docs, and\ncommunity support links.",
     "settings": "Settings",
@@ -35,10 +35,10 @@ MAIN_MENU = {
     ),
     "post_update_title": "Update Successful!",
     "post_update_msg": (
-        "OpenCore Legacy Patcher has been updated to {version}.\n\n"
-        "Would you like to update OpenCore and your root volume patches?"
+        "OpenCore Legacy Patcher T2 has been updated to {version}.\n\n"
+        "Would you like to rebuild and reinstall OpenCore?"
     ),
-    "update_available_title": "A new version of OpenCore Legacy Patcher is available!",
+    "update_available_title": "A new version of OpenCore Legacy Patcher T2 is available!",
     "update_available_desc": "Version {new_version} is available (currently running {current_version}). Would you like to update?",
     "changelog_unavailable": "## Unable to fetch changelog\n\nPlease check the GitHub release page for details.",
     "dismiss": "Dismiss",
@@ -49,10 +49,10 @@ MAIN_MENU = {
     "check_updates_menu": "&Check for Updates...",
     "settings_menu": "&Settings...\tCtrl+,",
     "reveal_log_menu": "&Reveal Log File\tCtrl+L",
-    "quit_menu": "&Quit OpenCore Legacy Patcher\tCtrl+Q",
+    "quit_menu": "&Quit OpenCore Legacy Patcher T2\tCtrl+Q",
     "settings_busy_msg": "Cannot open Settings while {reason} is in progress.",
     "up_to_date_title": "No Updates Available",
-    "up_to_date_msg": "OpenCore Legacy Patcher {version} is up to date.",
+    "up_to_date_msg": "OpenCore Legacy Patcher T2 {version} is up to date.",
     "special_build_update_msg": "Special builds ({version}) do not receive automatic updates.",
     "update_check_failed_title": "Update Check Failed",
     "update_check_failed_msg": "Unable to check for updates right now.\n\nPlease check your internet connection or try again later.",
@@ -63,17 +63,16 @@ MAIN_MENU = {
 
 ABOUT = {
     "title": "About",
-    "tagline": "Written by Mac hobbyists dedicated to keeping\nolder Macs out of landfills.",
+    "tagline": "OpenCore EFI builder and SSV-safe Wi-Fi staging\nfor Tahoe-dropped Apple T2 Macs.",
 }
 
 HELP = {
     "title": "Help & Support Resources",
-    "subtitle": "Documentation and support links for T2-OCLP-RnD (Apple T2 Macs):",
-    "t2_repo": "T2-OCLP-RnD Repository & Docs",
+    "subtitle": "Documentation and support links for OpenCore Legacy Patcher T2:",
+    "t2_guide": "OpenCore Legacy Patcher T2 Guide",
+    "t2_repo": "GitHub Repository & Releases",
     "t2_kext_docs": "T2TahoeFixup Documentation",
-    "report_issue": "Report Issue / T2 Diagnostics",
-    "official_guide": "Upstream OCLP Reference Guide",
-    "ocpbp_guide": "Offline Recovery Guide (OCPBP)",
+    "report_issue": "Report an Issue",
     "discord": "Unsupported Mac Discord",
 }
 
@@ -94,6 +93,16 @@ BUILD = {
     "done_msg": "Would you like to install the built OpenCore configuration to a disk now?",
     "install_now": "Install to Disk",
     "view_log": "View Build Log",
+    "wifi_stage_title": "Stage SSV-Safe Wi-Fi Firmware?",
+    "wifi_stage_msg": (
+        "{model} ({chip}) lost stock Wi-Fi firmware in macOS Tahoe.\n\n"
+        "Verified local pre-Tahoe donor firmware has not been staged under "
+        "/usr/local/share/firmware/wifi/{subdir}/ yet. Staging keeps SIP enabled and "
+        "the APFS Signed System Volume sealed.\n\n"
+        "Stage Wi-Fi firmware now before building OpenCore?"
+    ),
+    "wifi_stage_now": "Stage Wi-Fi Now",
+    "wifi_build_anyway": "Build Without Staging",
 }
 
 INSTALL_OC = {
@@ -106,7 +115,6 @@ INSTALL_OC = {
     "search_again": "Scan Disks Again",
     "volumes_title": "Select EFI Partition on {disk}",
     "installing_title": "Installing OpenCore to {partition}",
-    "update_patches_msg": "OpenCore has finished installing to disk.\n\nWould you like to update your root patches next? This will require a reboot.",
     "reboot_msg": "OpenCore has finished installing to disk.\n\nReboot, hold the Option key, and choose EFI Boot / OpenCore.\n\nWould you like to reboot now?",
     "eject_msg": "OpenCore has finished installing to disk.\n\nYou can eject the drive, insert it into the {model}, reboot holding Option, and select EFI Boot.",
     "windows_esp_title": "Windows Boot Loader Detected",
@@ -124,44 +132,17 @@ INSTALL_OC = {
     ),
 }
 
-SYS_PATCH = {
-    "display_title": "Post-Install & T2 Status",
-    "fetching": "Checking T2 hardware and root volume status...",
-    "available": "Applicable root patches for your system:",
-    "none_required": (
-        "No root volume patches are required on Apple T2 Macs running macOS Tahoe. "
-        "Your APFS Signed System Volume (SSV), SIP, FileVault, and Touch ID remain intact."
-    ),
-    "already_installed": "All applicable root patches are already installed.",
-    "cannot_patch": "Root patching is currently blocked:",
-    "last_patched": "Root volume last patched:",
-    "start_button": "Start Root Patching",
-    "revert_button": "Revert Root Patches",
-    "patching_title": "Installing Root Patches",
-    "reverting_title": "Reverting Root Patches",
-    "will_patch": "Applying the following patches:",
-    "reverting_desc": "Reverting root volume to the last sealed APFS snapshot...",
-    "no_new_reboot": "No new root patch updates are required.\n\nWould you like to reboot to apply your updated OpenCore build?",
-    "pending_update_title": "Pending macOS Update Detected",
-    "pending_update_msg": (
-        "Root patching cannot continue because a pending macOS update "
-        "({found_version} {found_build}) is staged over the current system "
-        "({expected_version} {expected_build}).\n\n"
-        "Would you like to clear the pending update so root patching can continue?\n\n"
-        "You can reinstall the macOS update later through System Settings."
-    ),
-    "pending_update_msg_generic": (
-        "Root patching cannot continue because a pending macOS update "
-        "is blocking the root volume.\n\n"
-        "Would you like to clear the pending update so root patching can continue?\n\n"
-        "You can reinstall the macOS update later through System Settings."
-    ),
-    "pending_update_clear_btn": "Clear Pending Update",
-    "pending_update_reboot_msg": (
-        "The pending macOS update was cleared and the root volume is scheduled "
-        "to revert on the next reboot.\n\n"
-        "Reboot now, then run Post-Install Root Patch again?"
-    ),
+T2_TOOLS = {
+    "title": "T2 Pre-Flight & Wi-Fi",
+    "fetching": "Inspecting Apple T2 firmware, SIP, SSV seal, and Wi-Fi status...",
+    "refresh_btn": "Refresh Status",
+    "stage_local_btn": "Stage {chip} Wi-Fi Firmware",
+    "stage_default_btn": "Stage Wi-Fi Firmware",
+    "stage_external_btn": "Stage to External Volume...",
+    "select_target_vol": "Select target macOS Tahoe volume (e.g. /Volumes/Tahoe - Data)",
+    "native_wifi_note": "This Mac uses native BCM4364 Wi-Fi, which works out of the box in macOS Tahoe with no firmware staging needed.",
+    "dropped_wifi_staged_note": "Verified {chip} firmware is staged under /usr/local/share/firmware/wifi/{subdir}/ (SSV untouched).",
+    "dropped_wifi_missing_note": "Stage verified pre-Tahoe {chip} donor firmware into /usr/local/share/firmware/wifi/{subdir}/ before booting macOS Tahoe.",
 }
 
 INSTALLER = {
@@ -181,9 +162,9 @@ INSTALLER = {
     "cancel_after_step1_pending": "Will Cancel After Step 1",
     "cancel_step1_msg": (
         "Flashing the macOS installer runs as root via Apple's createinstallmedia tool and cannot be aborted mid-write without leaving the USB drive partially erased.\n\n"
-        "Cancel automatically after Step 1 finishes (skipping autopatching assets and validation)?"
+        "Cancel automatically after Step 1 finishes (skipping installer integrity verification)?"
     ),
-    "cancel_step23_msg": "Are you sure you want to cancel installer preparation?\n\nAny in-progress download, copy, or validation will stop immediately.",
+    "cancel_step2_msg": "Are you sure you want to cancel installer integrity verification?",
     "cancelled_title": "Installer Creation Cancelled",
     "cancelled_msg": "Installer preparation was cancelled before completion.",
     "flash_prompt_title": "Create macOS Installer?",
@@ -197,13 +178,8 @@ INSTALLER = {
     "rescan_usb": "Rescan Disks",
     "select_target_title": "Select Target on {disk}",
     "erase_disk_btn": "Erase Entire Disk: {disk} ({size})",
-    "erase_disk_ocpbp_btn": "Erase Entire Disk (OCPBP 3-Partition): {disk} ({size})",
     "or_select_partition": "Or erase a single existing GPT partition (keeps EFI and other partitions):",
     "no_efi_note": "Note: This disk has no EFI partition. Install OpenCore on another drive or erase the entire disk.",
-    "partition_ocpbp_note": "Single-partition mode creates a standard installer (OCPBP 3-partition layout requires erasing the entire disk).",
-    "ocpbp_checkbox": "Build OCPBP USB (3-partition offline Recovery patcher)",
-    "ocpbp_fit_note": "Creates EFI + OCLP-Installer ({installer_size}) + OCPBP offline payload volume.",
-    "ocpbp_small_note": "Requires ~{required_size}+ USB drive for 3-partition layout (smaller drives use standard installer).",
     "tahoe_fusion_title": "Fusion Drive Not Supported in macOS Tahoe",
     "tahoe_fusion_msg": (
         "A Fusion Drive was detected on this Mac. Apple removed APFS Fusion Drive support "
@@ -216,11 +192,11 @@ INSTALLER = {
 SETTINGS = {
     "title": "Settings",
     "target_model": "Target Model",
-    "target_model_desc": "Overrides the Apple T2 Mac model used for builds.",
+    "target_model_desc": "Select any Tahoe-dropped Apple T2 Mac for external EFI builds.",
     "reset_btn": "Reset Settings",
     "rebuild_btn": "Rebuild OpenCore",
     "reset_confirm_title": "Reset Settings?",
-    "reset_confirm_msg": "Reset all OpenCore Legacy Patcher settings back to defaults?\n\nThis removes saved overrides in /Users/Shared/.com.dortania.opencore-legacy-patcher.plist.",
+    "reset_confirm_msg": "Reset all OpenCore Legacy Patcher T2 settings back to defaults?\n\nThis removes saved overrides in /Users/Shared/.com.dortania.opencore-legacy-patcher.plist.",
     "reset_error_msg": "Failed to reset settings file. Check permissions on /Users/Shared/.com.dortania.opencore-legacy-patcher.plist.",
     "rebuild_prompt_title": "Rebuild OpenCore?",
     "rebuild_prompt_msg": "OpenCore build settings were modified.\n\nWould you like to apply these settings and rebuild OpenCore now?",

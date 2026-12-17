@@ -32,8 +32,6 @@ class RoutePayloadDiskImage:
 
     def _candidate_payload_roots(self) -> list[Path]:
         roots: list[Path] = []
-        if getattr(self.constants, "offline_assets_dir", None):
-            roots.append(Path(self.constants.offline_assets_dir))
         if getattr(self.constants, "launcher_binary", None):
             try:
                 roots.append(Path(self.constants.launcher_binary).resolve().parent)
@@ -164,7 +162,7 @@ class RoutePayloadDiskImage:
         except Exception:
             return
 
-        for variant in ["DortaniaInternalResources.dmg", "Universal-Binaries.dmg", "payloads.dmg"]:
+        for variant in ["payloads.dmg"]:
             for image in dmg_info.get("images", []):
                 image_path = image.get("image-path", "")
                 entities = image.get("system-entities") or []

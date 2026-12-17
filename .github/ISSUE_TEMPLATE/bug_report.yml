@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a patching, EFI build, installer, or hardware issue in this OCLP fork
+description: Report an EFI build, boot, installer, or T2 hardware issue in OpenCore Legacy Patcher T2
 title: "[Bug]: "
 labels: ["bug"]
 body:
@@ -11,8 +11,8 @@ body:
         - Building or installing OpenCore EFI
         - macOS installer download or USB creation
         - Booting macOS (pre-login / kernel panic)
-        - Post-install root patching
-        - Graphics / Metal / OpenCL / Video acceleration
+        - T2 Pre-Flight or SSV-safe Wi-Fi staging (BCM4355 / BCM4377b)
+        - BridgeAudio / Touch ID / FileVault / Sleep / Wake
         - GUI / Settings / Updater
         - Other
     validations:
@@ -21,24 +21,24 @@ body:
   - type: input
     id: machine
     attributes:
-      label: Mac model and key hardware
-      placeholder: "e.g. MacPro6,1 (D500/D700), MacBookPro11,3, iMac18,3"
+      label: Tahoe-dropped Apple T2 Mac model
+      placeholder: "e.g. MacBookAir8,2, MacBookPro15,1, Macmini8,1, iMacPro1,1"
     validations:
       required: true
 
   - type: input
     id: macos
     attributes:
-      label: macOS version and build
-      placeholder: "e.g. macOS 26.x Tahoe (25Gxxx), macOS 15.x Sequoia"
+      label: macOS version and build (plus bridgeOS build if known)
+      placeholder: "e.g. macOS 26.x Tahoe (25Gxxx), bridgeOS 23Pxxxx / 24Pxxxx"
     validations:
       required: true
 
   - type: input
     id: patcher_version
     attributes:
-      label: Patcher release or commit
-      placeholder: "e.g. 3.0.0-rc.5-patchcraft.1 or commit SHA"
+      label: Release tag or commit SHA
+      placeholder: "e.g. 3.0.0-t2-beta.4 or commit SHA"
     validations:
       required: true
 
@@ -54,7 +54,7 @@ body:
     id: repro
     attributes:
       label: Steps to reproduce and settings changed
-      description: Note any non-default OCLP settings, KDK version, or third-party kexts.
+      description: Note any non-default OpenCore settings, Startup Security Utility policy, or external drives.
     validations:
       required: true
 

@@ -1,32 +1,102 @@
-name: Notify PatchCraft Site
+name: Release Notifications
 
 on:
-  release:
-    types: [published]
+  workflow_run:
+    workflows: ["CI - Build wxPython"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       tag:
         description: "Release tag to sync (defaults to latest release)"
         required: false
         type: string
+      skip_discord:
+        description: "Skip Discord release announcement"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: notify-patchcraft-site-${{ github.ref }}
+  group: notify-patchcraft-site-${{ github.event.workflow_run.head_branch || inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
   dispatch:
-    name: Dispatch Release to PatchCraft Site
+    name: Sync PatchCraft Site & Notify Discord
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'release' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        !startsWith(github.event.workflow_run.head_branch, 'diagnostics-')
+      )
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     env:
       TARGET_REPOS: "t2oclp.patchcraft.dev,patchcraft.dev"
     steps:
-      - name: Check GitHub App credentials
-        id: check
+      - name: Resolve release metadata
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WORKFLOW_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REPO_FULL: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG=""
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            TAG="$WORKFLOW_HEAD_BRANCH"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          fi
+
+          if [ -n "$TAG" ] && [[ "$TAG" == diagnostics-* ]]; then
+            echo "Skipping diagnostics release tag: ${TAG}"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ -n "$TAG" ] && gh api "repos/${REPO_FULL}/releases/tags/${TAG}" > release.json 2>/dev/null; then
+            :
+          elif [ "$EVENT_NAME" = "workflow_run" ]; then
+            gh api "repos/${REPO_FULL}/releases?per_page=10" \
+              | jq --arg sha "$WORKFLOW_HEAD_SHA" \
+                '([.[] | select(.draft != true and (.tag_name | startswith("diagnostics-") | not) and .target_commitish == $sha)][0]) // ([.[] | select(.draft != true and (.tag_name | startswith("diagnostics-") | not))][0]) // empty' \
+              > release.json
+          else
+            if ! gh api "repos/${REPO_FULL}/releases/latest" > release.json 2>/dev/null; then
+              gh api "repos/${REPO_FULL}/releases?per_page=10" \
+                --jq '[.[] | select(.draft != true and (.tag_name | startswith("diagnostics-") | not))][0] // empty' \
+                > release.json
+            fi
+          fi
+
+          RESOLVED_TAG="$(jq -r '.tag_name // empty' release.json)"
+          if [ ! -s release.json ] || [ -z "$RESOLVED_TAG" ]; then
+            echo "::error::No release metadata found for ${REPO_FULL}."
+            exit 1
+          fi
+
+          if [[ "$RESOLVED_TAG" == diagnostics-* ]]; then
+            echo "Skipping diagnostics release tag: ${RESOLVED_TAG}"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Resolved release tag: ${RESOLVED_TAG}"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "tag=${RESOLVED_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Check PatchCraft GitHub App credentials
+        id: check-app
+        if: steps.release.outputs.skip != 'true'
         env:
           APP_ID: ${{ secrets.PATCHCRAFT_SYNC_APP_ID }}
           APP_KEY: ${{ secrets.PATCHCRAFT_SYNC_APP_PRIVATE_KEY }}
@@ -34,13 +104,13 @@ jobs:
           if [ -n "$APP_ID" ] && [ -n "$APP_KEY" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::PATCHCRAFT_SYNC_APP_ID / PATCHCRAFT_SYNC_APP_PRIVATE_KEY not configured yet; skipping cross-repo dispatch."
+            echo "::notice::PATCHCRAFT_SYNC_APP_ID / PATCHCRAFT_SYNC_APP_PRIVATE_KEY not configured; skipping cross-repo dispatch."
             echo "configured=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Generate GitHub App token
+      - name: Generate PatchCraft GitHub App token
         id: app-token
-        if: steps.check.outputs.configured == 'true'
+        if: steps.release.outputs.skip != 'true' && steps.check-app.outputs.configured == 'true'
         uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ secrets.PATCHCRAFT_SYNC_APP_ID }}
@@ -48,38 +118,14 @@ jobs:
           owner: cook0001
           repositories: "t2oclp.patchcraft.dev,patchcraft.dev"
 
-      - name: Dispatch release payload
-        if: steps.check.outputs.configured == 'true'
+      - name: Dispatch release payload to PatchCraft Site
+        if: steps.release.outputs.skip != 'true' && steps.check-app.outputs.configured == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
           APP_TOKEN: ${{ steps.app-token.outputs.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          EVENT_TAG: ${{ github.event.release.tag_name }}
-          INPUT_TAG: ${{ inputs.tag }}
           REPO_FULL: ${{ github.repository }}
           REPO_NAME: ${{ github.event.repository.name }}
         run: |
           set -euo pipefail
-          TAG=""
-          if [ "$EVENT_NAME" = "release" ]; then
-            TAG="$EVENT_TAG"
-          elif [ -n "$INPUT_TAG" ]; then
-            TAG="$INPUT_TAG"
-          fi
-
-          if [ -n "$TAG" ]; then
-            gh api "repos/${REPO_FULL}/releases/tags/${TAG}" > release.json
-          else
-            if ! gh api "repos/${REPO_FULL}/releases/latest" > release.json 2>/dev/null; then
-              gh api "repos/${REPO_FULL}/releases?per_page=1" --jq '.[0]' > release.json
-            fi
-          fi
-
-          if [ ! -s release.json ] || [ "$(jq -r '.tag_name // empty' release.json)" = "" ]; then
-            echo "::error::No release metadata found for ${REPO_FULL}."
-            exit 1
-          fi
-
           jq -n \
             --arg source_repo "$REPO_FULL" \
             --arg repo_name "$REPO_NAME" \
@@ -107,3 +153,74 @@ jobs:
             echo "Dispatching app_release to cook0001/${target}..."
             gh api "repos/cook0001/${target}/dispatches" --method POST --input payload.json
           done
+
+      - name: Send Discord release announcement
+        if: steps.release.outputs.skip != 'true' && inputs.skip_discord != true
+        env:
+          DISCORD_RELEASE_WEBHOOK_URL: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}
+          REPO_FULL: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DISCORD_RELEASE_WEBHOOK_URL" ]; then
+            echo "::notice::DISCORD_RELEASE_WEBHOOK_URL not configured; skipping Discord release announcement."
+            exit 0
+          fi
+
+          jq -n \
+            --arg repo "$REPO_FULL" \
+            --slurpfile rel release.json \
+            '($rel[0]) as $r |
+            (($r.assets // [])[:8] | map("- [" + .name + "](" + .browser_download_url + ")") | join("\n")) as $asset_list |
+            {
+              embeds: [{
+                title: (if ($r.prerelease // false) then "OpenCore Legacy Patcher T2 Pre-release: " else "OpenCore Legacy Patcher T2 Released: " end) + ($r.name // $r.tag_name),
+                url: $r.html_url,
+                color: (if ($r.prerelease // false) then 15105570 else 3066993 end),
+                fields: ([
+                  {name: "Tag", value: ("`" + $r.tag_name + "`"), inline: true},
+                  {name: "Channel", value: (if ($r.prerelease // false) then "Pre-release" else "Stable" end), inline: true},
+                  (if ($asset_list | length) > 0 then {name: "Downloads", value: ($asset_list[:1000]), inline: false} else empty end)
+                ]),
+                footer: {text: $repo},
+                timestamp: ($r.published_at // $r.created_at // "")
+              }]
+            }' > discord_release.json
+
+          curl -fsS --retry 2 --max-time 15 \
+            -H "Content-Type: application/json" \
+            -d @discord_release.json \
+            "$DISCORD_RELEASE_WEBHOOK_URL" >/dev/null
+          echo "Posted release announcement to Discord."
+
+      - name: Notify maintainers on release dispatch failure
+        if: failure()
+        env:
+          DISCORD_CI_WEBHOOK_URL: ${{ secrets.DISCORD_CI_WEBHOOK_URL }}
+          REPO_FULL: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag || github.event.workflow_run.head_branch || inputs.tag || 'unknown' }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DISCORD_CI_WEBHOOK_URL" ]; then
+            exit 0
+          fi
+          jq -n \
+            --arg repo "$REPO_FULL" \
+            --arg url "$RUN_URL" \
+            --arg tag "$RELEASE_TAG" \
+            '{
+              embeds: [{
+                title: "Release Notifications Failed",
+                url: $url,
+                color: 15158332,
+                fields: [
+                  {name: "Release Tag", value: ("`" + $tag + "`"), inline: true},
+                  {name: "Workflow Run", value: ("[Inspect logs](" + $url + ")"), inline: true}
+                ],
+                footer: {text: $repo}
+              }]
+            }' > discord_fail.json
+          curl -fsS --retry 2 --max-time 15 \
+            -H "Content-Type: application/json" \
+            -d @discord_fail.json \
+            "$DISCORD_CI_WEBHOOK_URL" >/dev/null || true

@@ -1,7 +1,8 @@
-"""Unit tests for Apple T2 macOS Tahoe EFI builder, SSV-safe Wi-Fi, and pre-flight gates."""
+"""Unit tests for OpenCore Legacy Patcher T2 (Tahoe-dropped T2 Macs, SSV-safe Wi-Fi, pre-flight, GUI, and packaging)."""
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import plistlib
 import subprocess
@@ -13,20 +14,29 @@ from pathlib import Path
 from unittest import mock
 
 try:
-    from tests._linux_stubs import install_linux_stubs_if_needed
+    from tests._linux_stubs import install_linux_stubs_if_needed, install_wx_stubs_if_needed
 except ModuleNotFoundError:
-    from _linux_stubs import install_linux_stubs_if_needed
+    from _linux_stubs import install_linux_stubs_if_needed, install_wx_stubs_if_needed
 
 install_linux_stubs_if_needed(include_packaging_stubs=True)
+install_wx_stubs_if_needed()
 
 from opencore_legacy_patcher import constants
 from opencore_legacy_patcher.datasets import example_data, model_array, t2_wifi_data
 from opencore_legacy_patcher.detections import device_probe
-from opencore_legacy_patcher.efi_builder import build
-from opencore_legacy_patcher.support import defaults, t2_preflight, t2_wifi_firmware, utilities
+from opencore_legacy_patcher.efi_builder import build, misc, support as build_support
+from opencore_legacy_patcher.support import arguments, defaults, t2_preflight, t2_wifi_firmware, utilities
+from opencore_legacy_patcher.wx_gui import gui_build, gui_settings, gui_support, gui_t2_tools
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 APPLE_NVRAM_GUID = "7C436110-AB2A-4BBB-A880-FE41995C9F82"
+DROPPED_WIFI_MODELS = frozenset({
+    "MacBookAir8,1",
+    "MacBookAir8,2",
+    "MacBookAir9,1",
+    "MacBookPro15,4",
+    "MacBookPro16,3",
+})
 
 
 def _build_efi_for_test(
@@ -34,15 +44,8 @@ def _build_efi_for_test(
     *,
     custom_model: str | None = None,
     computer=None,
-    serial_settings: str = "None",
-    allow_oc_everywhere: bool = False,
-    allow_native_spoofs: bool = False,
-    custom_sn: str = "",
-    custom_mlb: str = "",
-    sip_status: bool = True,
-    disable_cs_lv: bool = False,
-    disable_amfi: bool = False,
-    set_alc_usage: bool = False,
+    kext_debug: bool = False,
+    dgpu_switch: bool | None = None,
 ) -> tuple[dict, Path, tempfile.TemporaryDirectory]:
     tmp = tempfile.TemporaryDirectory(prefix="oclp-t2-test-")
     c = constants.Constants()
@@ -50,25 +53,12 @@ def _build_efi_for_test(
     c.current_path = Path(tmp.name)
     c.custom_model = custom_model
     c.computer = computer or example_data.Macmini.Macmini81_Stock
-    c.serial_settings = serial_settings
-    c.allow_oc_everywhere = allow_oc_everywhere
-    c.allow_native_spoofs = allow_native_spoofs
-    c.custom_serial_number = custom_sn
-    c.custom_board_serial_number = custom_mlb
-    c.sip_status = sip_status
-    c.disable_cs_lv = disable_cs_lv
-    c.disable_amfi = disable_amfi
-    c.set_alc_usage = set_alc_usage
-
-    if serial_settings == "None" and not allow_oc_everywhere:
-        defaults.GenerateDefaults(model, custom_model is None, c, ignore_settings_file=True)
-        c.serial_settings = serial_settings
-        c.custom_serial_number = custom_sn
-        c.custom_board_serial_number = custom_mlb
-        c.sip_status = sip_status
-        c.disable_cs_lv = disable_cs_lv
-        c.disable_amfi = disable_amfi
-        c.set_alc_usage = set_alc_usage
+    defaults.GenerateDefaults(model, custom_model is None, c, ignore_settings_file=True)
+    if kext_debug:
+        c.kext_debug = True
+        c.kext_variant = "DEBUG"
+    if dgpu_switch is not None:
+        c.dGPU_switch = dgpu_switch
 
     utilities.disable_cls()
     build.BuildOpenCore(model, c)
@@ -78,17 +68,22 @@ def _build_efi_for_test(
 
 
 class T2ModelAndDefaultsTests(unittest.TestCase):
-    def test_t2_model_lists_and_supported_smbios(self) -> None:
+    def test_t2_model_lists_and_strict_dropped_t2_membership(self) -> None:
         self.assertEqual(len(model_array.T2Macs), 16)
         self.assertEqual(len(model_array.T2TahoeDroppedMacs), 10)
-        self.assertEqual(set(model_array.SupportedSMBIOS), set(model_array.T2TahoeDroppedMacs))
+        self.assertEqual(len(model_array.T2NativeTahoeMacs), 6)
+        self.assertEqual(model_array.SupportedSMBIOS, model_array.T2TahoeDroppedMacs)
+        self.assertEqual(
+            set(model_array.T2TahoeDroppedMacs) | set(model_array.T2NativeTahoeMacs),
+            set(model_array.T2Macs),
+        )
+
         for model in model_array.T2TahoeDroppedMacs:
-            self.assertIn(model, model_array.T2Macs)
-            self.assertIn(model, model_array.SupportedSMBIOS)
             self.assertTrue(utilities.is_t2_mac(model))
             self.assertTrue(utilities.is_unsupported_t2_mac(model))
+            self.assertNotIn(model, model_array.T2NativeTahoeMacs)
 
-        for native_t2 in ("MacBookPro16,1", "MacBookPro16,2", "MacBookPro16,4", "iMac20,1", "iMac20,2", "MacPro7,1"):
+        for native_t2 in model_array.T2NativeTahoeMacs:
             self.assertTrue(utilities.is_t2_mac(native_t2))
             self.assertFalse(utilities.is_unsupported_t2_mac(native_t2))
             self.assertNotIn(native_t2, model_array.SupportedSMBIOS)
@@ -98,95 +93,93 @@ class T2ModelAndDefaultsTests(unittest.TestCase):
             self.assertFalse(utilities.is_unsupported_t2_mac(non_t2))
             self.assertNotIn(non_t2, model_array.SupportedSMBIOS)
 
-    def test_defaults_preserve_sip_and_disable_secure_boot_model_on_t2(self) -> None:
-        for model in model_array.T2Macs:
+    def test_defaults_reset_t2_options_cleanly(self) -> None:
+        for model in model_array.T2TahoeDroppedMacs:
             c = constants.Constants()
             c.custom_model = model
+            c.kext_debug = True
+            c.kext_variant = "DEBUG"
+            c.dGPU_switch = True
             defaults.GenerateDefaults(model, False, c, ignore_settings_file=True)
-            self.assertTrue(c.sip_status, msg=f"T2 model {model} should preserve SIP/SSV by default")
-            self.assertFalse(c.secure_status, msg=f"T2 model {model} must disable OpenCore SecureBootModel")
-            self.assertFalse(c.force_vmm, msg=f"T2 model {model} must not force RestrictEvents VMM")
-            self.assertEqual(c.serial_settings, "None", msg=f"T2 model {model} must keep native SMBIOS by default")
+            self.assertFalse(c.kext_debug)
+            self.assertEqual(c.kext_variant, "RELEASE")
+            self.assertFalse(c.dGPU_switch)
+            self.assertTrue(c.showpicker)
+            self.assertTrue(c.nvram_write)
+            self.assertTrue(c.apfs_trim_timeout)
 
-    def test_t2_only_gating_blocks_non_t2_across_builder_cli_esp_and_gui(self) -> None:
-        import argparse
-        from opencore_legacy_patcher.ocpbp import esp_sync
-        from opencore_legacy_patcher.support import arguments
-        from opencore_legacy_patcher.wx_gui import gui_support
+    def test_strict_dropped_t2_gating_blocks_non_t2_and_native_t2(self) -> None:
+        blocked_models = (
+            "iMac19,1",
+            "MacPro6,1",
+            "MacBookPro14,1",
+            "Mac15,3",
+            *model_array.T2NativeTahoeMacs,
+        )
 
-        # 1) BuildOpenCore rejects non-T2 models
-        for bad_model in ("iMac19,1", "MacPro6,1", "MacBookPro14,1", "Mac15,3"):
+        # 1) BuildOpenCore rejects all non-dropped models
+        for bad_model in blocked_models:
             with tempfile.TemporaryDirectory() as tmp:
                 c = constants.Constants()
                 c.current_path = Path(tmp)
                 c.custom_model = bad_model
                 with self.assertRaises(ValueError) as ctx:
                     build.BuildOpenCore(bad_model, c)
-                self.assertIn("Apple T2", str(ctx.exception))
+                self.assertIn(bad_model, str(ctx.exception))
 
-        # 2) ESPSyncManager rejects non-T2 models even with allow_oc_everywhere=True
-        gconst = constants.Constants()
-        gconst.allow_oc_everywhere = True
-        gconst.computer = types.SimpleNamespace(real_model="MacPro6,1")
-        with mock.patch.object(esp_sync.ESPSyncManager, "discover_esp_targets", return_value=[]):
-            with self.assertRaises(ValueError) as ctx:
-                esp_sync.ESPSyncManager(gconst).sync_internal_esp(esp_partition="disk0s1", model="MacPro6,1", mode="rebuild")
-            self.assertIn("Apple T2", str(ctx.exception))
+        # 2) CLI --build rejects both non-T2 and native Tahoe T2 models
+        for bad_model in ("iMac19,1", "iMac20,1", "MacBookPro16,1"):
+            cli_c = constants.Constants()
+            cli_c.computer = types.SimpleNamespace(real_model="Mac15,3")
+            build_args = argparse.Namespace(
+                validate=False,
+                t2_preflight=False,
+                stage_t2_wifi=False,
+                build=True,
+                model=bad_model,
+                verbose=False,
+                debug_oc=False,
+                debug_kext=False,
+                hide_picker=False,
+                vault=False,
+            )
+            with self.assertRaises(SystemExit) as exit_ctx:
+                arguments.arguments(cli_c, parsed_args=build_args)
+            self.assertEqual(exit_ctx.exception.code, 1)
 
-        # 3) CLI --build rejects non-T2 model even when --support_all is passed
-        cli_c = constants.Constants()
-        cli_c.computer = types.SimpleNamespace(real_model="Mac15,3")
-        build_args = argparse.Namespace(
-            validate=False,
-            ocpbp=False,
-            target_vol=None,
-            unpatch_target_vol=None,
-            sync_esp=False,
-            offline_assets_dir=None,
-            stage_t2_wifi=False,
-            build=True,
-            model="iMac19,1",
-            support_all=True,
-            patch_sys_vol=False,
-            unpatch_sys_vol=False,
-            prepare_for_update=False,
-            cache_os=False,
-            auto_patch=False,
-        )
-        with self.assertRaises(SystemExit) as exit_ctx:
-            arguments.arguments(cli_c, parsed_args=build_args)
-        self.assertEqual(exit_ctx.exception.code, 1)
+        # 3) CLI --t2_preflight rejects native Tahoe T2 and non-T2 hosts
+        for bad_host in ("iMac19,1", "iMac20,1", "Mac15,3"):
+            cli_c = constants.Constants()
+            cli_c.computer = types.SimpleNamespace(real_model=bad_host)
+            pf_args = argparse.Namespace(validate=False, t2_preflight=True, stage_t2_wifi=False, build=False)
+            with self.assertRaises(SystemExit) as exit_ctx:
+                arguments.arguments(cli_c, parsed_args=pf_args)
+            self.assertEqual(exit_ctx.exception.code, 1)
 
-        # 4) GUI CheckProperties.host_can_build enforces T2-only while allowing external T2 builds from Apple Silicon
+        # 4) GUI host_can_build blocks non-dropped host builds but allows external builds targeting dropped T2 Macs
         gui_c = constants.Constants()
-        gui_c.computer = types.SimpleNamespace(real_model="Mac15,3", t2_chip=False)
+        for host_model, has_t2 in (("Mac15,3", False), ("iMac19,1", False), ("iMac20,1", True), ("MacPro7,1", True)):
+            gui_c.computer = types.SimpleNamespace(real_model=host_model, t2_chip=has_t2)
+            gui_c.custom_model = None
+            self.assertFalse(gui_support.CheckProperties(gui_c).host_can_build())
+
+            gui_c.custom_model = "MacBookAir8,1"
+            self.assertTrue(gui_support.CheckProperties(gui_c).host_can_build())
+
+            gui_c.custom_model = "iMac20,1"
+            self.assertFalse(gui_support.CheckProperties(gui_c).host_can_build())
+
+            gui_c.custom_model = "iMac19,1"
+            self.assertFalse(gui_support.CheckProperties(gui_c).host_can_build())
+
         gui_c.custom_model = None
-        gui_c.allow_oc_everywhere = True
-        self.assertFalse(gui_support.CheckProperties(gui_c).host_can_build())
-
-        gui_c.custom_model = "MacBookAir8,1"
-        self.assertTrue(gui_support.CheckProperties(gui_c).host_can_build())
-
-        gui_c.custom_model = "iMac19,1"
-        self.assertFalse(gui_support.CheckProperties(gui_c).host_can_build())
-
-        gui_c.custom_model = None
-        gui_c.allow_oc_everywhere = False
-        gui_c.computer = types.SimpleNamespace(real_model="iMac20,1", t2_chip=True)
-        self.assertFalse(gui_support.CheckProperties(gui_c).host_can_build())
-        gui_c.allow_oc_everywhere = True
-        self.assertTrue(gui_support.CheckProperties(gui_c).host_can_build())
-
-        gui_c.allow_oc_everywhere = False
         gui_c.computer = types.SimpleNamespace(real_model="Macmini8,1", t2_chip=True)
         self.assertTrue(gui_support.CheckProperties(gui_c).host_can_build())
 
 
 class T2EFIBuilderTests(unittest.TestCase):
-    def test_authentic_smbios_dropped_t2_invariants_and_ocvalidate(self) -> None:
-        from opencore_legacy_patcher.efi_builder import misc
-
-        for model in ("Macmini8,1", "MacBookPro15,1", "iMacPro1,1", "MacBookAir8,1", "MacBookPro15,4"):
+    def test_all_10_dropped_t2_models_invariants_and_ocvalidate(self) -> None:
+        for model in model_array.T2TahoeDroppedMacs:
             cfg, plist_path, tmp = _build_efi_for_test(model, custom_model=model)
             try:
                 if sys.platform == "darwin":
@@ -195,13 +188,19 @@ class T2EFIBuilderTests(unittest.TestCase):
                         capture_output=True,
                         text=True,
                     )
-                    self.assertEqual(proc.returncode, 0, msg=f"ocvalidate failed for {model}:\n{proc.stdout}{proc.stderr}")
+                    self.assertEqual(
+                        proc.returncode,
+                        0,
+                        msg=f"ocvalidate failed for {model}:\n{proc.stdout}{proc.stderr}",
+                    )
 
+                # Core T2 security, Booter, IOMMU, SMBIOS, and DataHub invariants
                 self.assertEqual(cfg["Misc"]["Security"]["SecureBootModel"], "Disabled")
                 self.assertEqual(cfg["Misc"]["Security"]["DmgLoading"], "Any")
                 self.assertEqual(cfg["Misc"]["Security"]["ApECID"], 0)
                 self.assertTrue(cfg["Booter"]["Quirks"]["ProtectSecureBoot"])
                 self.assertTrue(cfg["Booter"]["Quirks"]["ForceBooterSignature"])
+                self.assertFalse(cfg["Booter"]["Quirks"]["SignalAppleOS"])
                 self.assertFalse(cfg["Kernel"]["Quirks"]["DisableIoMapper"])
                 self.assertFalse(cfg["Kernel"]["Quirks"]["DisableIoMapperMapping"])
                 self.assertFalse(cfg["Kernel"]["Quirks"]["CustomSMBIOSGuid"])
@@ -212,90 +211,38 @@ class T2EFIBuilderTests(unittest.TestCase):
                 self.assertFalse(cfg["UEFI"]["ProtocolOverrides"]["DataHub"])
                 self.assertEqual(cfg["UEFI"]["AppleInput"]["SimpleTextInputEx"], "Disabled")
 
+                # Booter patches
+                enabled_booter_patches = {p["Comment"] for p in cfg["Booter"]["Patch"] if p.get("Enabled")}
+                self.assertIn("Skip Board ID check", enabled_booter_patches)
+                self.assertIn("Patch SkipLogo", enabled_booter_patches)
+                self.assertIn("Redirect T2 ARV root-hash manifest to x86legacyap", enabled_booter_patches)
+
+                # UEFI Drivers & iMacPro1,1 5K Dual DisplayPort chainloader (diags.efi -> boot.efi)
+                enabled_drivers = {d["Path"] for d in cfg["UEFI"]["Drivers"] if d.get("Enabled")}
+                self.assertIn("apfs_aligned.efi", enabled_drivers)
+                release_root = plist_path.parents[2]
+                if model == "iMacPro1,1":
+                    self.assertEqual(cfg["Misc"]["Boot"]["LauncherPath"], "\\boot.efi")
+                    self.assertTrue((release_root / "boot.efi").is_file())
+                    self.assertTrue(
+                        (release_root / "System/Library/CoreServices/.diagnostics/Drivers/HardwareDrivers/Product.efi").is_file()
+                    )
+                else:
+                    self.assertFalse((release_root / "boot.efi").exists())
+
+                # Kernel Add kexts
                 enabled_kexts = [k["BundlePath"] for k in cfg["Kernel"]["Add"] if k.get("Enabled")]
                 self.assertIn("Lilu.kext", enabled_kexts)
                 self.assertIn("T2TahoeFixup.kext", enabled_kexts)
                 self.assertLess(enabled_kexts.index("Lilu.kext"), enabled_kexts.index("T2TahoeFixup.kext"))
-                self.assertNotIn("RestrictEvents.kext", enabled_kexts)
-                self.assertNotIn("WhateverGreen.kext", enabled_kexts)
-                self.assertNotIn("AMFIPass.kext", enabled_kexts)
-                self.assertNotIn("EFICheckDisabler.kext", enabled_kexts)
 
-                boot_args = cfg["NVRAM"]["Add"][APPLE_NVRAM_GUID].get("boot-args", "").split()
-                self.assertIn("-no_compat_check", boot_args)
-                self.assertNotIn("igfxonln=1", boot_args)
-                self.assertFalse(any(a.startswith("agdpmod=") for a in boot_args))
-                self.assertEqual(
-                    cfg["NVRAM"]["Add"][APPLE_NVRAM_GUID].get("csr-active-config"),
-                    b"\x00\x00\x00\x00",
-                )
-
-                for guid_map in cfg["NVRAM"]["Add"].values():
-                    if isinstance(guid_map, dict):
-                        self.assertNotIn("BridgeOSHardwareModel", guid_map)
-                self.assertIn("BridgeOSHardwareModel", cfg["NVRAM"]["Delete"][APPLE_NVRAM_GUID])
-
-                arv_enabled = [
-                    p for p in cfg["Booter"]["Patch"]
-                    if p.get("Comment") == "Redirect T2 ARV root-hash manifest to x86legacyap" and p.get("Enabled")
-                ]
-                self.assertEqual(len(arv_enabled), 1)
-
-                if model in ("MacBookAir8,1", "MacBookPro15,4"):
+                if model in DROPPED_WIFI_MODELS:
                     self.assertIn("T2WLANInjector.kext", enabled_kexts)
                     self.assertIn("T2WLANHashstore.kext", enabled_kexts)
                 else:
                     self.assertNotIn("T2WLANInjector.kext", enabled_kexts)
                     self.assertNotIn("T2WLANHashstore.kext", enabled_kexts)
-                self.assertIn("keepsyms=1", boot_args)
-                self.assertFalse(
-                    any(misc._is_t2_panic_halting_debug_arg(a) for a in boot_args),
-                    msg=f"Panic-halting debug= leaked onto {model}: {boot_args!r}",
-                )
-            finally:
-                tmp.cleanup()
 
-    def test_native_tahoe_t2_skips_t2tahoefixup_and_arv_patch(self) -> None:
-        cfg, _, tmp = _build_efi_for_test("iMac20,1", custom_model="iMac20,1")
-        try:
-            enabled_kexts = [k["BundlePath"] for k in cfg["Kernel"]["Add"] if k.get("Enabled")]
-            self.assertNotIn("T2TahoeFixup.kext", enabled_kexts)
-            self.assertNotIn("RestrictEvents.kext", enabled_kexts)
-            self.assertNotIn("WhateverGreen.kext", enabled_kexts)
-            self.assertEqual(cfg["Misc"]["Security"]["SecureBootModel"], "Disabled")
-            self.assertFalse(cfg["UEFI"]["ProtocolOverrides"]["DataHub"])
-            arv_enabled = [
-                p for p in cfg["Booter"]["Patch"]
-                if p.get("Comment") == "Redirect T2 ARV root-hash manifest to x86legacyap" and p.get("Enabled")
-            ]
-            self.assertEqual(len(arv_enabled), 0)
-        finally:
-            tmp.cleanup()
-
-    def test_all_16_t2_models_clean_boot_args_no_applealc_amfipass_and_ias_attestation(self) -> None:
-        from opencore_legacy_patcher.efi_builder import misc
-
-        for model in model_array.T2Macs:
-            is_dropped = utilities.is_unsupported_t2_mac(model)
-            cfg, plist_path, tmp = _build_efi_for_test(
-                model,
-                custom_model=model,
-                allow_oc_everywhere=not is_dropped,
-                sip_status=False,
-                disable_cs_lv=True,
-                disable_amfi=True,
-                set_alc_usage=True,
-            )
-            try:
-                if sys.platform == "darwin":
-                    proc = subprocess.run(
-                        [str(constants.Constants().ocvalidate_path), str(plist_path)],
-                        capture_output=True,
-                        text=True,
-                    )
-                    self.assertEqual(proc.returncode, 0, msg=f"ocvalidate failed for {model}:\n{proc.stdout}{proc.stderr}")
-
-                enabled_kexts = [k["BundlePath"] for k in cfg["Kernel"]["Add"] if k.get("Enabled")]
                 for forbidden_kext in (
                     "AMFIPass.kext",
                     "AppleALC.kext",
@@ -307,13 +254,18 @@ class T2EFIBuilderTests(unittest.TestCase):
                     "IOS3XeFamily.kext",
                     "EFICheckDisabler.kext",
                     "ASPP-Override.kext",
+                    "BlueToolFixup.kext",
+                    "NVMeFix.kext",
                 ):
-                    self.assertNotIn(forbidden_kext, enabled_kexts, msg=f"{forbidden_kext} leaked onto T2 model {model}")
+                    self.assertNotIn(forbidden_kext, enabled_kexts, msg=f"{forbidden_kext} leaked onto {model}")
 
+                # NVRAM & boot-args invariants
                 apple_nvram = cfg["NVRAM"]["Add"][APPLE_NVRAM_GUID]
                 boot_args_str = apple_nvram.get("boot-args", "")
-                self.assertLessEqual(len(boot_args_str), 255, msg=f"boot-args exceeded 255 chars on {model}: {boot_args_str!r}")
+                self.assertLessEqual(len(boot_args_str), 255)
                 boot_args = boot_args_str.split()
+                self.assertIn("-no_compat_check", boot_args)
+                self.assertIn("keepsyms=1", boot_args)
                 for forbidden_arg in (
                     *misc._T2_DEAD_BOOT_ARGS,
                     "amfi=0x80",
@@ -323,103 +275,40 @@ class T2EFIBuilderTests(unittest.TestCase):
                     "igfxonln=1",
                     "debug=0x100",
                 ):
-                    self.assertNotIn(forbidden_arg, boot_args, msg=f"{forbidden_arg} leaked onto {model}")
-                self.assertIn("keepsyms=1", boot_args, msg=f"keepsyms=1 missing on {model}")
-                self.assertFalse(
-                    any(misc._is_t2_panic_halting_debug_arg(a) for a in boot_args),
-                    msg=f"Panic-halting debug= leaked onto {model}: {boot_args!r}",
-                )
+                    self.assertNotIn(forbidden_arg, boot_args)
+                self.assertFalse(any(a.startswith("agdpmod=") for a in boot_args))
+                self.assertFalse(any(misc._is_t2_panic_halting_debug_arg(a) for a in boot_args))
 
+                self.assertEqual(apple_nvram.get("csr-active-config"), b"\x00\x00\x00\x00")
+                self.assertNotIn("BridgeOSHardwareModel", apple_nvram)
                 self.assertNotIn("IAS_ENV_SKIP_ATTESTATION", apple_nvram)
-                self.assertIn(
-                    "IAS_ENV_SKIP_ATTESTATION",
-                    cfg["NVRAM"]["Delete"].get(APPLE_NVRAM_GUID, []),
-                )
+                nvram_delete = cfg["NVRAM"]["Delete"].get(APPLE_NVRAM_GUID, [])
+                self.assertIn("BridgeOSHardwareModel", nvram_delete)
+                self.assertIn("IAS_ENV_SKIP_ATTESTATION", nvram_delete)
             finally:
                 tmp.cleanup()
 
-    def test_disable_fw_throttle_never_injects_aspp_override_on_t2(self) -> None:
-        tmp = tempfile.TemporaryDirectory(prefix="oclp-t2-aspp-")
+    def test_kext_debug_and_windows_gmux_options(self) -> None:
+        cfg, plist_path, tmp = _build_efi_for_test("Macmini8,1", custom_model="Macmini8,1", kext_debug=True, dgpu_switch=True)
         try:
-            c = constants.Constants()
-            c.validate = True
-            c.current_path = Path(tmp.name)
-            c.custom_model = "MacBookPro15,1"
-            c.computer = example_data.Macmini.Macmini81_Stock
-            c.disable_fw_throttle = True
-            utilities.disable_cls()
-            build.BuildOpenCore("MacBookPro15,1", c)
-            cfg = plistlib.loads(c.plist_path.read_bytes())
             enabled_kexts = [k["BundlePath"] for k in cfg["Kernel"]["Add"] if k.get("Enabled")]
-            self.assertNotIn("ASPP-Override.kext", enabled_kexts)
+            self.assertIn("DebugEnhancer.kext", enabled_kexts)
+            self.assertFalse(cfg["Booter"]["Quirks"]["SignalAppleOS"])
+            if sys.platform == "darwin":
+                proc = subprocess.run(
+                    [str(constants.Constants().ocvalidate_path), str(plist_path)],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(proc.returncode, 0, msg=f"ocvalidate failed:\n{proc.stdout}{proc.stderr}")
         finally:
             tmp.cleanup()
 
-    def test_smbios_minimal_keeps_automatic_false_and_disables_unmapped_agpm(self) -> None:
-        cfg, _, tmp = _build_efi_for_test("Macmini8,1", custom_model="Macmini8,1", serial_settings="Minimal")
+        cfg_mbp, _, tmp2 = _build_efi_for_test("MacBookPro15,1", custom_model="MacBookPro15,1", dgpu_switch=True)
         try:
-            self.assertFalse(cfg["PlatformInfo"]["Automatic"])
-            self.assertTrue(cfg["PlatformInfo"]["UpdateSMBIOS"])
-            self.assertFalse(cfg["UEFI"]["ProtocolOverrides"]["DataHub"])
-        finally:
-            tmp.cleanup()
-
-        # Verify _remap_override_plist disables AGPM-Override.kext if model has no table entry
-        from opencore_legacy_patcher.efi_builder import smbios
-
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            agpm_dir = Path(tmp_dir) / "AGPM-Override.kext/Contents"
-            agpm_dir.mkdir(parents=True)
-            with (agpm_dir / "Info.plist").open("wb") as handle:
-                plistlib.dump({"IOKitPersonalities": {"AGPM": {"Machines": {"OtherMac1,1": {}}}}}, handle)
-
-            fake_cfg = {
-                "Kernel": {"Add": [{"BundlePath": "AGPM-Override.kext", "Enabled": True}]},
-            }
-            builder = smbios.BuildSMBIOS.__new__(smbios.BuildSMBIOS)
-            builder.model = "Macmini8,1"
-            builder.constants = constants.Constants()
-            builder.config = fake_cfg
-            builder.spoofed_board = "Mac-7BA5B2DFE22DDD8C"
-            builder._remap_override_plist("AGPM-Override.kext", agpm_dir, "AGPM", "Machines")
-            self.assertFalse(fake_cfg["Kernel"]["Add"][0]["Enabled"])
-
-    def test_spoofed_t2_preserves_datahub_and_selects_target_gpu_agdpmod(self) -> None:
-        # Non-Navi T2 (MacBookPro15,1) with explicit Moderate spoof -> vit9696 + DataHub=False
-        cfg_mbp, _, tmp1 = _build_efi_for_test("MacBookPro15,1", custom_model="MacBookPro15,1", serial_settings="Moderate")
-        try:
-            self.assertFalse(cfg_mbp["UEFI"]["ProtocolOverrides"]["DataHub"])
-            enabled = [k["BundlePath"] for k in cfg_mbp["Kernel"]["Add"] if k.get("Enabled")]
-            self.assertIn("WhateverGreen.kext", enabled)
-            boot_args = cfg_mbp["NVRAM"]["Add"][APPLE_NVRAM_GUID].get("boot-args", "").split()
-            self.assertIn("agdpmod=vit9696", boot_args)
-            self.assertNotIn("agdpmod=pikera", boot_args)
-        finally:
-            tmp1.cleanup()
-
-        # Navi T2 (iMac20,1) with explicit Minimal spoof -> pikera + DataHub=False
-        cfg_imac, _, tmp2 = _build_efi_for_test("iMac20,1", custom_model="iMac20,1", serial_settings="Minimal")
-        try:
-            self.assertFalse(cfg_imac["UEFI"]["ProtocolOverrides"]["DataHub"])
-            enabled = [k["BundlePath"] for k in cfg_imac["Kernel"]["Add"] if k.get("Enabled")]
-            self.assertIn("WhateverGreen.kext", enabled)
-            boot_args = cfg_imac["NVRAM"]["Add"][APPLE_NVRAM_GUID].get("boot-args", "").split()
-            self.assertIn("agdpmod=pikera", boot_args)
+            self.assertTrue(cfg_mbp["Booter"]["Quirks"]["SignalAppleOS"])
         finally:
             tmp2.cleanup()
-
-        # Custom serial with serial_settings=None still preserves DataHub=False on T2
-        cfg_sn, _, tmp3 = _build_efi_for_test(
-            "Macmini8,1",
-            custom_model="Macmini8,1",
-            serial_settings="None",
-            custom_sn="C07TEST00001",
-            custom_mlb="C0780000000000001",
-        )
-        try:
-            self.assertFalse(cfg_sn["UEFI"]["ProtocolOverrides"]["DataHub"])
-        finally:
-            tmp3.cleanup()
 
     def test_local_t2_wifi_kexts_require_matching_host_hardware(self) -> None:
         # Matching MacBookAir8,1 with BCM4355 (0x14E4:0x43DC) -> injects T2WLAN kexts
@@ -455,7 +344,6 @@ class T2EFIBuilderTests(unittest.TestCase):
         finally:
             tmp2.cleanup()
 
-
         # Matching MacBookAir9,1 with BCM4377b (0x14E4:0x4488) -> injects T2WLAN kexts
         mba91_host = device_probe.Computer(
             real_model="MacBookAir9,1",
@@ -475,6 +363,69 @@ class T2EFIBuilderTests(unittest.TestCase):
             self.assertIn("T2WLANHashstore.kext", enabled)
         finally:
             tmp3.cleanup()
+
+    def test_cleanup_removes_dsym_bundles_and_pci_path_traversal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            c = constants.Constants()
+            c.current_path = root
+            c.recovery_status = True
+            c.kexts_path.mkdir(parents=True)
+            c.opencore_zip_copied.parent.mkdir(parents=True, exist_ok=True)
+            c.opencore_zip_copied.write_bytes(b"zip")
+
+            dsym_dir = c.kexts_path / "Lilu.kext.dSYM"
+            (dsym_dir / "Contents").mkdir(parents=True)
+            (dsym_dir / "Contents" / "Info.plist").write_text("dummy", encoding="utf-8")
+
+            fake_cfg = {
+                "ACPI": {"Add": [], "Delete": [], "Patch": []},
+                "Booter": {"Patch": []},
+                "Kernel": {"Add": [], "Block": [], "Force": [], "Patch": []},
+                "Misc": {"Tools": []},
+                "UEFI": {"Drivers": []},
+            }
+            build_support.BuildSupport("Macmini8,1", c, fake_cfg).cleanup()
+            self.assertFalse(dsym_dir.exists())
+
+        # Regression: PCI path traversal records PCI path, ancestor ACPI path, and missing hops
+        class FakeEntry:
+            def __init__(self, props: dict, *, loc: str = "", cls: bytes = b"IOPCIDevice", parent=None) -> None:
+                self._props = props
+                self._loc = loc
+                self._cls = cls
+                self._parent = parent
+
+        def _fake_parent(entry, _plane, _unused=None):
+            if entry._parent is None:
+                return (1, None)
+            return (0, entry._parent)
+
+        def _fake_loc(entry, _plane, _unused=None):
+            return (0, entry._loc.encode())
+
+        def _fake_create_cf_prop(entry, key, _alloc, _opts):
+            return entry._props.get(key)
+
+        root_pci = FakeEntry({"_UID": 0, "acpi-path": "IOACPIPlane:/_SB/PCI0@0"}, cls=b"IOACPIPlatformDevice")
+        bridge = FakeEntry({"acpi-path": "IOACPIPlane:/_SB/PCI0@0/RP01@1c0000"}, loc="1c,0", cls=b"IOPCIDevice", parent=root_pci)
+        leaf = FakeEntry({}, loc="0,0", cls=b"IOPCIDevice", parent=bridge)
+
+        dev = device_probe.Broadcom(vendor_id=0x14E4, device_id=0x43DC, class_code=0x028000)
+        with (
+            mock.patch.object(device_probe.ioreg, "IORegistryEntryGetParentEntry", side_effect=_fake_parent),
+            mock.patch.object(device_probe.ioreg, "IORegistryEntryGetLocationInPlane", side_effect=_fake_loc),
+            mock.patch.object(device_probe.ioreg, "io_name_t_to_str", side_effect=lambda b: b.decode()),
+            mock.patch.object(device_probe.ioreg, "IORegistryEntryCreateCFProperty", side_effect=_fake_create_cf_prop),
+            mock.patch.object(device_probe.ioreg, "corefoundation_to_native", side_effect=lambda x: x),
+            mock.patch.object(device_probe.ioreg, "IOObjectRelease", return_value=0),
+            mock.patch.object(device_probe.ioreg, "IOObjectConformsTo", side_effect=lambda e, cls: e._cls == cls),
+        ):
+            dev.populate_pci_path(leaf)
+
+        self.assertEqual(dev.pci_path, "PciRoot(0x0)/Pci(0x1c,0x0)/Pci(0x0,0x0)")
+        self.assertEqual(dev.acpi_parent_path, "IOACPIPlane:/_SB/PCI0@0/RP01@1c0000")
+        self.assertEqual(dev.acpi_missing_hops, [(0, 0)])
 
 
 class T2WifiFirmwareStagingTests(unittest.TestCase):
@@ -556,7 +507,6 @@ class T2WifiFirmwareStagingTests(unittest.TestCase):
                 self.assertTrue(any("Symlink escapes" in e for e in esc.errors))
 
     def test_multi_revision_bcm4355_and_verified_bcm4377b_manifests(self) -> None:
-        # Built-in manifests include two BCM4355 revisions (Sonoma + Monterey) and verified BCM4377b (C-4377__s-B3)
         revs_4355 = t2_wifi_firmware.get_verified_manifests("C-4355__s-C1")
         self.assertGreaterEqual(len(revs_4355), 2)
         revs_4377 = t2_wifi_firmware.get_verified_manifests("C-4377__s-B3")
@@ -626,13 +576,17 @@ class T2WifiFirmwareStagingTests(unittest.TestCase):
                 self.assertTrue(t2_wifi_firmware.is_firmware_staged("MacBookPro15,4", target_root=target_root))
 
 
-class T2PreflightTests(unittest.TestCase):
-    def test_not_applicable_for_non_t2_and_external_builds(self) -> None:
-        state = t2_preflight.T2HostState(host_model="iMac19,1")
-        self.assertEqual(t2_preflight.evaluate_t2_preflight(state, "iMac19,1").status, "not_applicable")
-        self.assertEqual(t2_preflight.evaluate_t2_preflight(state, "Macmini8,1").status, "not_applicable")
+class T2PreflightAndGUITests(unittest.TestCase):
+    def test_preflight_not_applicable_for_non_t2_native_t2_and_external_builds(self) -> None:
+        state_non_t2 = t2_preflight.T2HostState(host_model="iMac19,1")
+        self.assertEqual(t2_preflight.evaluate_t2_preflight(state_non_t2, "iMac19,1").status, "not_applicable")
+        self.assertEqual(t2_preflight.evaluate_t2_preflight(state_non_t2, "Macmini8,1").status, "not_applicable")
 
-    def test_blocks_on_critical_t2_misconfigurations(self) -> None:
+        state_native_t2 = t2_preflight.T2HostState(host_model="iMac20,1")
+        self.assertEqual(t2_preflight.evaluate_t2_preflight(state_native_t2, "iMac20,1").status, "not_applicable")
+        self.assertEqual(t2_preflight.evaluate_t2_preflight(state_native_t2, "Macmini8,1").status, "not_applicable")
+
+    def test_preflight_blocks_on_critical_t2_misconfigurations(self) -> None:
         state = t2_preflight.T2HostState(
             host_model="Macmini8,1",
             coprocessor_version=0x10000,
@@ -648,7 +602,7 @@ class T2PreflightTests(unittest.TestCase):
         self.assertEqual(res.bridge_train, 21)
         self.assertGreaterEqual(len(res.blocks), 6)
 
-    def test_clean_pass_and_ssv_safe_wifi_warning(self) -> None:
+    def test_preflight_clean_pass_sip_ssv_and_wifi_warnings(self) -> None:
         good_mba = t2_preflight.T2HostState(
             host_model="MacBookAir8,2",
             coprocessor_version=0x20000,
@@ -657,27 +611,19 @@ class T2PreflightTests(unittest.TestCase):
             apple_vtd_attached=True,
             filevault_enabled=True,
             t2_wifi_firmware_staged=True,
+            sip_status=0,
+            ssv_sealed=True,
         )
         res_pass = t2_preflight.evaluate_t2_preflight(good_mba, "MacBookAir8,2")
         self.assertEqual(res_pass.status, "pass")
         self.assertFalse(res_pass.blocked)
         self.assertEqual(res_pass.warnings, [])
+        report_pass = t2_preflight.format_preflight_report(good_mba, res_pass)
+        self.assertIn("System Integrity Protection (SIP): Enabled (0x0)", report_pass)
+        self.assertIn("APFS Signed System Volume (SSV): Sealed", report_pass)
 
-        unstaged_mba = t2_preflight.T2HostState(
-            host_model="MacBookAir8,2",
-            coprocessor_version=0x20000,
-            secure_boot_policy=0,
-            bridge_build="24P6005",
-            apple_vtd_attached=True,
-            filevault_enabled=True,
-            t2_wifi_firmware_staged=False,
-        )
-        res_warn = t2_preflight.evaluate_t2_preflight(unstaged_mba, "MacBookAir8,2")
-        self.assertEqual(res_warn.status, "warn")
-        self.assertFalse(res_warn.blocked)
-        self.assertTrue(any("--stage_t2_wifi" in w for w in res_warn.warnings))
-
-        unstaged_mba91 = t2_preflight.T2HostState(
+        # Modified SIP + unsealed SSV + unstaged BCM4377b produce explicit warnings
+        warn_mba91 = t2_preflight.T2HostState(
             host_model="MacBookAir9,1",
             coprocessor_version=0x20000,
             secure_boot_policy=0,
@@ -685,12 +631,20 @@ class T2PreflightTests(unittest.TestCase):
             apple_vtd_attached=True,
             filevault_enabled=True,
             t2_wifi_firmware_staged=False,
+            sip_status=0x803,
+            ssv_sealed=False,
         )
-        res_4377 = t2_preflight.evaluate_t2_preflight(unstaged_mba91, "MacBookAir9,1")
-        self.assertEqual(res_4377.status, "warn")
-        self.assertTrue(any("--stage_t2_wifi" in w and "C-4377__s-B3" in w for w in res_4377.warnings))
-        report_4377 = t2_preflight.format_preflight_report(unstaged_mba91, res_4377)
-        self.assertIn("BCM4377b Wi-Fi Firmware: Not staged", report_4377)
+        res_warn = t2_preflight.evaluate_t2_preflight(warn_mba91, "MacBookAir9,1")
+        self.assertEqual(res_warn.status, "warn")
+        self.assertFalse(res_warn.blocked)
+        self.assertTrue(any("--stage_t2_wifi" in w and "C-4377__s-B3" in w for w in res_warn.warnings))
+        self.assertTrue(any("0x803" in w for w in res_warn.warnings))
+        self.assertTrue(any("unsealed" in w for w in res_warn.warnings))
+
+        report_warn = t2_preflight.format_preflight_report(warn_mba91, res_warn)
+        self.assertIn("System Integrity Protection (SIP): Modified (0x803)", report_warn)
+        self.assertIn("APFS Signed System Volume (SSV): Unsealed", report_warn)
+        self.assertIn("BCM4377b Wi-Fi Firmware: Not staged", report_warn)
 
     def test_preflight_probes_ignition_keys_dual_guid_bos_and_x86legacy_mismatch(self) -> None:
         nvram_map = {
@@ -705,122 +659,213 @@ class T2PreflightTests(unittest.TestCase):
 
         with (
             mock.patch.object(t2_preflight.utilities, "get_nvram", side_effect=_fake_nvram),
+            mock.patch.object(t2_preflight.utilities, "get_sip_status", return_value=0),
             mock.patch.object(t2_preflight, "_read_coprocessor_version", return_value=0x20000),
             mock.patch.object(t2_preflight, "_probe_sp_ibridge", return_value=("24P6005", "iBridge: 24.16")),
             mock.patch.object(t2_preflight, "_probe_filevault", return_value=True),
             mock.patch.object(t2_preflight, "_probe_apple_vtd", return_value=True),
             mock.patch.object(t2_preflight, "_probe_t2_wifi_staged", return_value=None),
+            mock.patch.object(t2_preflight, "_probe_ssv_sealed", return_value=True),
         ):
             state = t2_preflight.probe_t2_host_state("Macmini8,1")
 
         self.assertTrue(state.bos_update_started)
         self.assertTrue(state.ignition_failure_present)
         self.assertEqual(state.hardware_model, "x86legacyap")
+        self.assertEqual(state.sip_status, 0)
+        self.assertTrue(state.ssv_sealed)
 
         res = t2_preflight.evaluate_t2_preflight(state, "Macmini8,1")
         self.assertTrue(res.blocked)
         self.assertTrue(any("x86legacyap" in b for b in res.blocks))
         self.assertTrue(any("BOSUpdateStarted" in b for b in res.blocks))
 
-        report = t2_preflight.format_preflight_report(state, res)
-        self.assertIn("Host Model: Macmini8,1", report)
-        self.assertIn("bridgeOS: 24P6005", report)
-        self.assertIn("Required before continuing:", report)
+    def test_t2_tools_panel_staging_and_non_dropped_host_branch(self) -> None:
+        panel = gui_t2_tools.T2ToolsPanel.__new__(gui_t2_tools.T2ToolsPanel)
+        panel.constants = constants.Constants()
+        panel.constants.computer = types.SimpleNamespace(real_model="iMac20,1")
+        panel.app = mock.Mock()
+        panel._show_non_dropped_host_view = mock.Mock()
 
-    def test_t2_only_usb_flash_and_ocpbp_skip_kdk_metallib_ub_and_sip_lowering(self) -> None:
-        from contextlib import nullcontext
-        from opencore_legacy_patcher.support import macos_installer_handler
-        from opencore_legacy_patcher.wx_gui import gui_build, gui_macos_installer_flash, gui_settings
+        with mock.patch.object(gui_t2_tools.t2_preflight, "probe_t2_host_state") as probe_mock:
+            panel.refresh_status()
+        panel._show_non_dropped_host_view.assert_called_once_with("iMac20,1")
+        probe_mock.assert_not_called()
 
-        # 1) USB flasher skips KDK & MetallibSupportPkg for T2 target
-        with tempfile.TemporaryDirectory() as tmp:
-            mount_dir = Path(tmp) / "Install_Tahoe"
-            (mount_dir / "System/Library/CoreServices").mkdir(parents=True)
-            with (mount_dir / "System/Library/CoreServices/SystemVersion.plist").open("wb") as handle:
-                plistlib.dump({"ProductVersion": "26.7", "ProductBuildVersion": "25G342"}, handle)
+        # Local staging calls stage_t2_wifi_with_dialog(target_root=Path("/")) and refreshes on True
+        panel.refresh_status = mock.Mock()
+        with mock.patch.object(gui_t2_tools.gui_support, "stage_t2_wifi_with_dialog", return_value=True) as stage_mock:
+            panel._on_stage_local()
+        stage_mock.assert_called_once_with(panel.app, panel.constants, target_root=Path("/"))
+        panel.refresh_status.assert_called_once()
 
-            gconst = constants.Constants()
-            gconst.custom_model = "Macmini8,1"
-            gconst.computer = types.SimpleNamespace(real_model="Macmini8,1")
+        # External staging uses selected directory from DirDialog
+        panel.refresh_status.reset_mock()
 
-            panel = gui_macos_installer_flash.macOSInstallerFlashPanel.__new__(
-                gui_macos_installer_flash.macOSInstallerFlashPanel
-            )
-            panel.constants = gconst
-            panel.build_ocpbp_usb = False
-            panel._auto_package_handler = mock.Mock()
-            panel._chainload_metallib = mock.Mock()
-            panel._kdk_chainload = mock.Mock()
+        class _FakeDirDlg:
+            def __init__(self, *args, **kwargs):
+                pass
 
-            asset_state = {"stage": "", "detail": "", "download": None, "copy_label": None, "failed": []}
-            with mock.patch(
-                "opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.utilities.grab_mount_point_from_disk",
-                return_value=str(mount_dir),
-            ):
-                panel._install_installer_pkg("/dev/disk4", "disk4", asset_state)
+            def __enter__(self):
+                return self
 
-            panel._auto_package_handler.assert_called_once()
-            panel._chainload_metallib.assert_not_called()
-            panel._kdk_chainload.assert_not_called()
+            def __exit__(self, *args):
+                return False
 
-            # 2) populate_ocpbp_volume skips Universal-Binaries.dmg for T2 target
-            ocpbp_dir = Path(tmp) / "OCPBP"
-            ocpbp_dir.mkdir()
-            gconst.payload_path = Path(tmp) / "payloads"
-            gconst.payload_path.mkdir()
-            populated = macos_installer_handler.InstallerCreation().populate_ocpbp_volume(
-                gconst,
-                ocpbp_dir,
-                installer_os_version="26.7",
-                installer_build="25G342",
-                target_model="Macmini8,1",
-                download_if_missing=True,
-            )
-            self.assertIsNone(populated["universal_binaries"])
-            self.assertFalse((ocpbp_dir / "Universal-Binaries.dmg").exists())
+            def ShowModal(self):
+                return gui_t2_tools.wx.ID_OK
 
-            # 3) BuildPanel._build does NOT lower SIP when ocpbp_usb_efi_enforce=True on T2 target
-            bp_c = constants.Constants()
-            bp_c.current_path = Path(tmp)
-            bp_c.custom_model = "Macmini8,1"
-            bp_c.sip_status = True
-            bp_c.secure_status = False
-            bp_c.ocpbp_usb_efi_enforce = True
+            def GetPath(self):
+                return "/Volumes/Tahoe - Data"
 
-            bp = gui_build.BuildPanel.__new__(gui_build.BuildPanel)
-            bp.constants = bp_c
-            bp.log_panel = types.SimpleNamespace(text_box=object())
-            bp.build_successful = False
+        with (
+            mock.patch.object(gui_t2_tools.wx, "DirDialog", _FakeDirDlg),
+            mock.patch.object(gui_t2_tools.gui_support, "stage_t2_wifi_with_dialog", return_value=True) as stage_ext,
+        ):
+            panel._on_stage_external()
+        stage_ext.assert_called_once_with(panel.app, panel.constants, target_root=Path("/Volumes/Tahoe - Data"))
+        panel.refresh_status.assert_called_once()
 
-            def _assert_t2_sip_preserved(model, bconst):
-                self.assertEqual(model, "Macmini8,1")
-                self.assertTrue(bconst.sip_status)
+    def test_gui_build_panel_blocks_unsupported_offers_wifi_stage_and_warns(self) -> None:
+        class _FakeDlg:
+            next_results: list[int] = []
+            created: list[_FakeDlg] = []
 
-            with (
-                mock.patch("opencore_legacy_patcher.wx_gui.gui_build.gui_support.capture_logs", return_value=nullcontext()),
-                mock.patch("opencore_legacy_patcher.wx_gui.gui_build.build.BuildOpenCore", side_effect=_assert_t2_sip_preserved),
-            ):
-                bp._build()
-            self.assertTrue(bp.build_successful)
-            self.assertFalse(bp_c.ocpbp_usb_efi_enforce)
+            def __init__(self, parent, message, caption, style):
+                self.message = message
+                self.caption = caption
+                self.style = style
+                self.destroyed = False
+                self.labels = None
+                _FakeDlg.created.append(self)
 
-        # 4) Settings schema is T2-only (exposes Apple T2 controls, omits dead non-T2 items)
+            def SetYesNoCancelLabels(self, yes, no, cancel):
+                self.labels = (yes, no, cancel)
+
+            def SetYesNoLabels(self, yes, no):
+                self.labels = (yes, no)
+
+            def ShowModal(self):
+                return _FakeDlg.next_results.pop(0) if _FakeDlg.next_results else gui_build.wx.ID_OK
+
+            def Destroy(self):
+                self.destroyed = True
+
+        def _make_panel(const: constants.Constants) -> gui_build.BuildPanel:
+            p = gui_build.BuildPanel.__new__(gui_build.BuildPanel)
+            p.constants = const
+            p.app = mock.Mock()
+            p.log_panel = mock.Mock()
+            p.build_successful = False
+            p._build = mock.Mock(side_effect=lambda: setattr(p, "build_successful", True))
+            return p
+
+        # 1) Native Tahoe T2 target is blocked before pre-flight or build
+        c_native = constants.Constants()
+        c_native.validate = False
+        c_native.custom_model = None
+        c_native.computer = types.SimpleNamespace(real_model="iMac20,1")
+        p_native = _make_panel(c_native)
+        _FakeDlg.created.clear()
+        _FakeDlg.next_results = [gui_build.wx.ID_OK]
+        with (
+            mock.patch.object(gui_build.gui_support, "PayloadMount", return_value=mock.Mock(is_unpack_finished=lambda: True)),
+            mock.patch.object(gui_build.wx, "MessageDialog", _FakeDlg),
+        ):
+            p_native.start()
+        p_native._build.assert_not_called()
+        self.assertEqual(_FakeDlg.created[0].caption, "Unsupported Mac Model")
+
+        # 2) Hard pre-flight blocker stops before spawning build thread
+        c_block = constants.Constants()
+        c_block.validate = False
+        c_block.custom_model = None
+        c_block.computer = example_data.Macmini.Macmini81_Stock
+        p_block = _make_panel(c_block)
+        _FakeDlg.created.clear()
+        _FakeDlg.next_results = [gui_build.wx.ID_OK]
+        blocked = t2_preflight.T2PreflightResult(status="block", blocks=["Startup Security is Full Security"])
+        with (
+            mock.patch.object(gui_build.gui_support, "PayloadMount", return_value=mock.Mock(is_unpack_finished=lambda: True)),
+            mock.patch.object(gui_build.t2_preflight, "run_t2_preflight", return_value=blocked),
+            mock.patch.object(gui_build.wx, "MessageDialog", _FakeDlg),
+        ):
+            p_block.start()
+        p_block._build.assert_not_called()
+        p_block.log_panel.finish.assert_called_once_with(enable_primary=False)
+        self.assertEqual(_FakeDlg.created[0].caption, "T2 Pre-Flight Check Failed")
+
+        # 3) Unstaged dropped-Wi-Fi host offers "Stage Wi-Fi Now", suppresses duplicate Wi-Fi warning, and builds
+        c_wifi = constants.Constants()
+        c_wifi.validate = False
+        c_wifi.custom_model = None
+        c_wifi.computer = example_data.MacBookAir.MacBookAir81_Stock
+        p_wifi = _make_panel(c_wifi)
+        _FakeDlg.created.clear()
+        _FakeDlg.next_results = [gui_build.wx.ID_YES, gui_build.wx.ID_NO]  # Stage Wi-Fi Now, then View Build Log
+        wifi_warn = t2_preflight.T2PreflightResult(
+            status="warn",
+            warnings=["MacBookAir8,1 (BCM4355) uses SSV-safe firmware under /usr/local/share/firmware/wifi/C-4355__s-C1/"],
+        )
+        with (
+            mock.patch.object(gui_build.gui_support, "PayloadMount", return_value=mock.Mock(is_unpack_finished=lambda: True)),
+            mock.patch.object(gui_build.gui_support, "wait_for_thread", side_effect=lambda t: t.join()),
+            mock.patch.object(gui_build.gui_support, "stage_t2_wifi_with_dialog", return_value=True) as stage_mock,
+            mock.patch.object(gui_build.t2_preflight, "run_t2_preflight", return_value=wifi_warn),
+            mock.patch.object(gui_build.t2_wifi_firmware, "is_firmware_staged", return_value=False),
+            mock.patch.object(gui_build.wx, "MessageDialog", _FakeDlg),
+        ):
+            p_wifi.start()
+        stage_mock.assert_called_once_with(p_wifi.app, c_wifi)
+        p_wifi._build.assert_called_once()
+        captions = [d.caption for d in _FakeDlg.created]
+        self.assertEqual(captions, ["Stage SSV-Safe Wi-Fi Firmware?", "OpenCore Build Complete"])
+
+        # 4) Non-Wi-Fi warning + user clicks No stops cleanly before building
+        c_warn = constants.Constants()
+        c_warn.validate = False
+        c_warn.custom_model = None
+        c_warn.computer = example_data.Macmini.Macmini81_Stock
+        p_warn = _make_panel(c_warn)
+        _FakeDlg.created.clear()
+        _FakeDlg.next_results = [gui_build.wx.ID_NO]
+        other_warn = t2_preflight.T2PreflightResult(status="warn", warnings=["T2 bridgeOS is older than 24P"])
+        with (
+            mock.patch.object(gui_build.gui_support, "PayloadMount", return_value=mock.Mock(is_unpack_finished=lambda: True)),
+            mock.patch.object(gui_build.t2_preflight, "run_t2_preflight", return_value=other_warn),
+            mock.patch.object(gui_build.wx, "MessageDialog", _FakeDlg),
+        ):
+            p_warn.start()
+        p_warn._build.assert_not_called()
+        self.assertEqual([d.caption for d in _FakeDlg.created], ["T2 Pre-Flight Warnings"])
+
+    def test_settings_schema_is_t2_only_and_syncs_kext_debug(self) -> None:
         sp = gui_settings.SettingsPanel.__new__(gui_settings.SettingsPanel)
         sp.constants = constants.Constants()
         sp.constants.custom_model = "MacBookAir8,1"
         sp.constants.computer = example_data.MacBookAir.MacBookAir81_Stock
         schema = sp._settings_schema()
-        self.assertIn("Apple T2", schema)
-        self.assertIn("Run T2 Pre-Flight Check", schema["Apple T2"])
-        self.assertIn("Stage T2 Wi-Fi Firmware", schema["Apple T2"])
+
+        self.assertEqual(list(schema.keys()), ["App & Updates", "Apple T2", "Boot & OpenCore", "Hardware"])
+        self.assertTrue(schema["Apple T2"]["Run T2 Pre-Flight Check"]["condition"])
         self.assertTrue(schema["Apple T2"]["Stage T2 Wi-Fi Firmware"]["condition"])
 
-        sp.constants.custom_model = "MacBookAir9,1"
-        sp.constants.computer = types.SimpleNamespace(real_model="MacBookAir9,1", t2_chip=True)
-        schema_4377 = sp._settings_schema()
-        self.assertTrue(schema_4377["Apple T2"]["Stage T2 Wi-Fi Firmware"]["condition"])
+        sp.constants.computer = device_probe.Computer(
+            real_model="MacBookAir9,1",
+            reported_model="MacBookAir9,1",
+            wifi=device_probe.Broadcom(vendor_id=0x14E4, device_id=0x4488, class_code=0x028000),
+            t2_chip=True,
+        )
+        self.assertTrue(sp._settings_schema()["Apple T2"]["Stage T2 Wi-Fi Firmware"]["condition"])
+
+        sp.constants.computer = example_data.Macmini.Macmini81_Stock
+        self.assertFalse(sp._settings_schema()["Apple T2"]["Stage T2 Wi-Fi Firmware"]["condition"])
+
         all_keys = {k for cat in schema.values() for k in cat.keys()}
-        for removed_legacy_key in (
+        for removed_key in (
+            "Allow native models",
+            "SMBIOS Spoof Level",
+            "Minimal",
             "T2 Installer Workaround",
             "FireWire Booting",
             "Disable CPUFriend",
@@ -843,18 +888,38 @@ class T2PreflightTests(unittest.TestCase):
             "Disable Library Validation",
             "Disable AMFI",
             "Secure Boot Model",
+            "3rd Party NVMe PM",
+            "3rd Party SATA PM",
         ):
-            self.assertNotIn(removed_legacy_key, all_keys, msg=f"Legacy non-T2 setting still shown: {removed_legacy_key}")
+            self.assertNotIn(removed_key, all_keys, msg=f"Removed setting still present: {removed_key}")
 
-    def test_release_workflow_omits_standalone_volunteer_efis_and_guards_unsigned_upload(self) -> None:
+        # Kext Debugging checkbox keeps kext_variant in sync
+        sp.settings = schema
+        sp.oc_settings_changed = False
+        with mock.patch.object(sp, "_update_setting", side_effect=lambda var, val: setattr(sp.constants, var, val)):
+            evt_on = mock.Mock(GetEventObject=lambda: mock.Mock(GetValue=lambda: True))
+            sp._on_checkbox(evt_on, "Boot & OpenCore", "Kext Debugging")
+            self.assertTrue(sp.constants.kext_debug)
+            self.assertEqual(sp.constants.kext_variant, "DEBUG")
+
+            evt_off = mock.Mock(GetEventObject=lambda: mock.Mock(GetValue=lambda: False))
+            sp._on_checkbox(evt_off, "Boot & OpenCore", "Kext Debugging")
+            self.assertFalse(sp.constants.kext_debug)
+            self.assertEqual(sp.constants.kext_variant, "RELEASE")
+
+
+class PackagingAndComplianceTests(unittest.TestCase):
+    def test_release_workflow_targets_main_and_omits_ocpbp_and_volunteer_kit(self) -> None:
         wf = (REPO_ROOT / ".github/workflows/build-app-wxpython.yml").read_text(encoding="utf-8")
-        self.assertIn("rd/2018-mac-support", wf)
-        self.assertNotIn("t2-volunteer-kit/build_volunteer_kit.py", wf)
-        self.assertNotIn("T2-Tahoe-Test-EFI.zip", wf)
-        self.assertNotIn("*-Diag-EFI.zip", wf)
+        self.assertIn("- main", wf)
+        self.assertNotIn("rd/2018-mac-support", wf)
+        self.assertNotIn("t2-volunteer-kit", wf)
+        self.assertNotIn("AutoPkg-Assets", wf)
+        self.assertNotIn("OCPBP", wf)
+        self.assertNotIn("Universal-Binaries", wf)
         self.assertIn("Skipping GitHub Release upload: Developer ID signing/notarization secrets are not configured", wf)
 
-    def test_licenses_and_third_party_notices_complete_and_packaged(self) -> None:
+    def test_licenses_notices_and_packaging_match_t2_only_components(self) -> None:
         root_lic = (REPO_ROOT / "LICENSE.txt").read_text(encoding="utf-8")
         self.assertIn("Dhinak G, Mykola Grymalyuk", root_lic)
         self.assertIn("Daniel Cook (cook0001)", root_lic)
@@ -869,9 +934,7 @@ class T2PreflightTests(unittest.TestCase):
             "T2WLANInjector 1.2.0",
             "T2WLANHashstore 1.2.0",
             "Lilu 1.7.2",
-            "BlueToolFixup 2.7.2",
-            "NVMeFix 1.1.3-PMFix",
-            "SimpleMSR 1.0.0",
+            "DebugEnhancer 1.1.1",
             "OpenSSL 3.1.3",
             "GNU Binutils 2.41",
             "wxPython 4.2.2",
@@ -882,100 +945,28 @@ class T2PreflightTests(unittest.TestCase):
         ):
             self.assertIn(token, notices, msg=f"Missing {token!r} in THIRD-PARTY-NOTICES.txt")
 
-        efi_notices = (REPO_ROOT / "t2-volunteer-kit/THIRD-PARTY-NOTICES-EFI.txt").read_text(encoding="utf-8")
-        for token in ("OpenCorePkg 1.0.9", "Lilu 1.7.2", "DebugEnhancer 1.1.1", "T2TahoeFixup 1.2.0", "T2WLANInjector 1.2.0"):
-            self.assertIn(token, efi_notices, msg=f"Missing {token!r} in THIRD-PARTY-NOTICES-EFI.txt")
+        for removed_component in ("BlueToolFixup", "NVMeFix", "SimpleMSR"):
+            self.assertNotIn(removed_component, notices)
 
         docs_lic = (REPO_ROOT / "docs/LICENSE.md").read_text(encoding="utf-8")
-        for token in ("THIRD-PARTY-NOTICES.txt", "T2TahoeFixup 1.2.0", "T2WLANInjector 1.2.0", "OpenCorePkg 1.0.9", "BlueToolFixup 2.7.2", "OpenSSL 3.1.3"):
-            self.assertIn(token, docs_lic, msg=f"Missing {token!r} in docs/LICENSE.md")
+        for token in ("THIRD-PARTY-NOTICES.txt", "T2TahoeFixup 1.2.0", "T2WLANInjector 1.2.0", "OpenCorePkg 1.0.9", "OpenSSL 3.1.3"):
+            self.assertIn(token, docs_lic)
+        for removed_component in ("BlueToolFixup", "NVMeFix", "SimpleMSR"):
+            self.assertNotIn(removed_component, docs_lic)
 
         spec = (REPO_ROOT / "OpenCore-Patcher-GUI.spec").read_text(encoding="utf-8")
         self.assertIn("('LICENSE.txt', '.')", spec)
         self.assertIn("('THIRD-PARTY-NOTICES.txt', '.')", spec)
-        self.assertNotIn("('Universal-Binaries.dmg', '.')", spec)
+        self.assertNotIn("Universal-Binaries.dmg", spec)
 
         app_mod = (REPO_ROOT / "ci_tooling/build_modules/application.py").read_text(encoding="utf-8")
         self.assertIn("THIRD-PARTY-NOTICES.txt", app_mod)
+        self.assertNotIn("OpenCore-Post-Boot-Patcher", app_mod)
 
         pkg_mod = (REPO_ROOT / "ci_tooling/build_modules/package.py").read_text(encoding="utf-8")
         self.assertIn("pkg_license=", pkg_mod)
-
-        kit_script = (REPO_ROOT / "t2-volunteer-kit/build_volunteer_kit.py").read_text(encoding="utf-8")
-        self.assertIn("THIRD-PARTY-NOTICES-EFI.txt", kit_script)
-
-    def test_gui_build_panel_respects_t2_preflight_block_and_warning(self) -> None:
-        from opencore_legacy_patcher.wx_gui import gui_build
-
-        class _FakeDlg:
-            next_result = 0
-            created = []
-
-            def __init__(self, parent, message, caption, style):
-                self.message = message
-                self.caption = caption
-                self.style = style
-                self.destroyed = False
-                _FakeDlg.created.append(self)
-
-            def ShowModal(self):
-                return _FakeDlg.next_result
-
-            def Destroy(self):
-                self.destroyed = True
-
-        # 1) Hard blocker stops before spawning build thread
-        c = constants.Constants()
-        c.validate = False
-        c.custom_model = None
-        c.computer = types.SimpleNamespace(real_model="Macmini8,1")
-
-        panel = gui_build.BuildPanel.__new__(gui_build.BuildPanel)
-        panel.constants = c
-        panel.app = mock.Mock()
-        panel.log_panel = mock.Mock()
-        panel.build_successful = False
-        panel._build = mock.Mock()
-
-        _FakeDlg.created.clear()
-        blocked = t2_preflight.T2PreflightResult(status="block", blocks=["Startup Security is Full Security"])
-        with (
-            mock.patch.object(gui_build.gui_support, "PayloadMount", return_value=mock.Mock(is_unpack_finished=lambda: True)),
-            mock.patch.object(gui_build.t2_preflight, "run_t2_preflight", return_value=blocked),
-            mock.patch.object(gui_build.wx, "MessageDialog", _FakeDlg),
-        ):
-            panel.start()
-
-        panel._build.assert_not_called()
-        panel.log_panel.finish.assert_called_once_with(enable_primary=False)
-        self.assertEqual(len(_FakeDlg.created), 1)
-        self.assertEqual(_FakeDlg.created[0].caption, "T2 Pre-Flight Check Failed")
-        self.assertTrue(_FakeDlg.created[0].destroyed)
-        panel.app.set_busy.assert_any_call(False)
-
-        # 2) Warning + user clicks No stops cleanly before building
-        panel2 = gui_build.BuildPanel.__new__(gui_build.BuildPanel)
-        panel2.constants = c
-        panel2.app = mock.Mock()
-        panel2.log_panel = mock.Mock()
-        panel2.build_successful = False
-        panel2._build = mock.Mock()
-
-        _FakeDlg.created.clear()
-        _FakeDlg.next_result = gui_build.wx.ID_NO
-        warned = t2_preflight.T2PreflightResult(status="warn", warnings=["Stage BCM4355 firmware"])
-        with (
-            mock.patch.object(gui_build.gui_support, "PayloadMount", return_value=mock.Mock(is_unpack_finished=lambda: True)),
-            mock.patch.object(gui_build.t2_preflight, "run_t2_preflight", return_value=warned),
-            mock.patch.object(gui_build.wx, "MessageDialog", _FakeDlg),
-        ):
-            panel2.start()
-
-        panel2._build.assert_not_called()
-        panel2.log_panel.finish.assert_called_once_with(enable_primary=False)
-        self.assertEqual(len(_FakeDlg.created), 1)
-        self.assertEqual(_FakeDlg.created[0].caption, "T2 Pre-Flight Warnings")
-        self.assertTrue(_FakeDlg.created[0].destroyed)
+        self.assertNotIn("AutoPkg-Assets", pkg_mod)
+        self.assertNotIn("OCPBP", pkg_mod)
 
 
 if __name__ == "__main__":

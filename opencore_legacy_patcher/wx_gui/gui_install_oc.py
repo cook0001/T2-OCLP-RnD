@@ -8,7 +8,6 @@ import threading
 import traceback
 
 from .. import constants
-from ..datasets import os_data
 from ..support import install
 from ..wx_gui import gui_support, gui_strings
 
@@ -267,21 +266,8 @@ class InstallOCPanel(wx.Panel):
         log_panel.finish()
 
         if self.result is True:
-            if self.constants.update_stage != gui_support.AutoUpdateStages.INACTIVE and self.constants.detected_os >= os_data.os_data.big_sur:
-                self.constants.update_stage = gui_support.AutoUpdateStages.UNPATCHING
-                dlg = wx.MessageDialog(
-                    self.app,
-                    gui_strings.INSTALL_OC["update_patches_msg"],
-                    "Success",
-                    wx.YES_NO | wx.YES_DEFAULT,
-                )
-                try:
-                    proceed_patch = dlg.ShowModal() == wx.ID_YES
-                finally:
-                    dlg.Destroy()
-                if proceed_patch:
-                    wx.CallAfter(self.app.navigate, "sys_patch_display")
-                return
+            if self.constants.update_stage != gui_support.AutoUpdateStages.INACTIVE:
+                self.constants.update_stage = gui_support.AutoUpdateStages.FINISHED
 
             if not self.constants.custom_model:
                 gui_support.RestartHost(self.app).restart(message=gui_strings.INSTALL_OC["reboot_msg"])

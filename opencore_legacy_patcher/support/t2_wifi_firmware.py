@@ -93,7 +93,7 @@ def check_host_hardware(model: str, computer) -> tuple[bool, str]:
     if computer.real_model != model:
         return False, f"This Mac is a {computer.real_model}, not a {model}; T2 Wi-Fi support for {model} only runs on a {model}."
 
-    if not getattr(computer, "t2_chip", False) or not utilities.is_t2_mac(computer.real_model):
+    if not getattr(computer, "t2_chip", False) or not utilities.is_unsupported_t2_mac(computer.real_model):
         return False, f"No T2 chip detected on this {computer.real_model}."
 
     expected_device_id = t2_wifi_data.T2_DROPPED_WIFI_CHIP_DEVICE_IDS[chip]

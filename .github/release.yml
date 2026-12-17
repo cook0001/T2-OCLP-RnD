@@ -1,0 +1,27 @@
+changelog:
+  exclude:
+    labels:
+      - duplicate
+      - invalid
+      - wontfix
+  categories:
+    - title: Apple T2 & Boot
+      labels:
+        - t2-mac
+    - title: Enhancements
+      labels:
+        - enhancement
+    - title: Bug Fixes
+      labels:
+        - bug
+    - title: Documentation
+      labels:
+        - documentation
+    - title: Dependencies & CI
+      labels:
+        - dependencies
+        - actions
+        - python
+    - title: Other Changes
+      labels:
+        - "*"

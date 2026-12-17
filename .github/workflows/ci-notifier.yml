@@ -1,0 +1,219 @@
+name: CI - Failure Notifier
+
+on:
+  workflow_run:
+    workflows:
+      - "CI - Validation"
+      - "CI - Build wxPython"
+      - "CI - Security"
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  issues: write
+
+concurrency:
+  group: ci-failure-notifier
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    name: Track CI Failures & Recovery on main
+    if: >-
+      github.repository == 'cook0001/T2-OCLP-RnD' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      (
+        github.event.workflow_run.event == 'push' ||
+        github.event.workflow_run.event == 'schedule' ||
+        github.event.workflow_run.event == 'workflow_dispatch'
+      ) &&
+      (
+        github.event.workflow_run.conclusion == 'failure' ||
+        github.event.workflow_run.conclusion == 'timed_out' ||
+        github.event.workflow_run.conclusion == 'success'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Update CI failure tracking issue and send Discord alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISCORD_CI_WEBHOOK_URL: ${{ secrets.DISCORD_CI_WEBHOOK_URL }}
+          REPO_FULL: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          TRIGGER_EVENT: ${{ github.event.workflow_run.event }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          set -euo pipefail
+          MARKER="<!-- oclp-t2-ci-failure-tracker -->"
+          SHORT_SHA="${HEAD_SHA:0:8}"
+          COMMIT_URL="${SERVER_URL}/${REPO_FULL}/commit/${HEAD_SHA}"
+
+          send_discord() {
+            local payload_file="$1"
+            if [ -z "$DISCORD_CI_WEBHOOK_URL" ]; then
+              echo "::notice::DISCORD_CI_WEBHOOK_URL not configured; skipping Discord alert."
+              return 0
+            fi
+            curl -fsS --retry 2 --max-time 15 \
+              -H "Content-Type: application/json" \
+              -d "@${payload_file}" \
+              "$DISCORD_CI_WEBHOOK_URL" >/dev/null
+          }
+
+          OPEN_ISSUE=$(gh api "repos/${REPO_FULL}/issues?state=open&labels=ci-failure&per_page=20" \
+            | jq -r --arg m "$MARKER" '[.[] | select(.pull_request == null and ((.body // "") | contains($m)))][0].number // empty')
+
+          if [ "$CONCLUSION" = "success" ]; then
+            if [ -z "$OPEN_ISSUE" ]; then
+              echo "CI passed on main and no open failure tracker exists."
+              exit 0
+            fi
+
+            ALL_GREEN="true"
+            for wf in validate-external.yml build-app-wxpython.yml security.yml; do
+              latest_conclusion=$(gh api "repos/${REPO_FULL}/actions/workflows/${wf}/runs?branch=main&status=completed&per_page=1" \
+                --jq '.workflow_runs[0].conclusion // "none"')
+              echo "Latest completed ${wf} on main: ${latest_conclusion}"
+              if [ "$latest_conclusion" = "failure" ] || [ "$latest_conclusion" = "timed_out" ]; then
+                ALL_GREEN="false"
+              fi
+            done
+
+            if [ "$ALL_GREEN" != "true" ]; then
+              echo "Another workflow on main is still failing; keeping issue #${OPEN_ISSUE} open."
+              exit 0
+            fi
+
+            RECOVERY_BODY=$(cat <<EOF
+          All monitored workflows on \`${HEAD_BRANCH}\` are passing again.
+
+          - **Recovered via:** ${WORKFLOW_NAME}
+          - **Commit:** [\`${SHORT_SHA}\`](${COMMIT_URL})
+          - **Run:** [Run #${RUN_ID}](${RUN_URL})
+          EOF
+            )
+            gh issue comment "$OPEN_ISSUE" --repo "$REPO_FULL" --body "$RECOVERY_BODY"
+            gh issue close "$OPEN_ISSUE" --repo "$REPO_FULL" --reason completed
+
+            jq -n \
+              --arg repo "$REPO_FULL" \
+              --arg wf "$WORKFLOW_NAME" \
+              --arg sha "$SHORT_SHA" \
+              --arg commit_url "$COMMIT_URL" \
+              --arg run_url "$RUN_URL" \
+              --arg issue "$OPEN_ISSUE" \
+              '{
+                embeds: [{
+                  title: "CI Recovered on main",
+                  url: $run_url,
+                  color: 3066993,
+                  fields: [
+                    {name: "Workflow", value: $wf, inline: true},
+                    {name: "Commit", value: ("[`" + $sha + "`](" + $commit_url + ")"), inline: true},
+                    {name: "Tracker", value: ("Closed #" + $issue), inline: true}
+                  ],
+                  footer: {text: $repo}
+                }]
+              }' > discord_recovery.json
+            send_discord discord_recovery.json
+            exit 0
+          fi
+
+          # Failure or timeout path
+          gh label create "ci-failure" \
+            --repo "$REPO_FULL" \
+            --color "b60205" \
+            --description "Automated CI or security failure on main" 2>/dev/null || true
+
+          FAILED_JOBS=$(gh api "repos/${REPO_FULL}/actions/runs/${RUN_ID}/jobs" \
+            --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "- " + .name + " (" + .conclusion + ")"] | join("\n")' \
+            || true)
+          if [ -z "$FAILED_JOBS" ]; then
+            FAILED_JOBS="- See workflow run logs for details"
+          fi
+
+          RUN_MARKER="Run ID: ${RUN_ID}"
+
+          if [ -z "$OPEN_ISSUE" ]; then
+            ISSUE_BODY=$(cat <<EOF
+          ${MARKER}
+          Automated CI alert for \`${HEAD_BRANCH}\`.
+
+          - **Workflow:** ${WORKFLOW_NAME}
+          - **Conclusion:** \`${CONCLUSION}\`
+          - **Trigger:** \`${TRIGGER_EVENT}\`
+          - **Commit:** [\`${SHORT_SHA}\`](${COMMIT_URL})
+          - **Workflow Run:** [Inspect logs](${RUN_URL}) (${RUN_MARKER})
+
+          ### Failed Jobs
+          ${FAILED_JOBS}
+          EOF
+            )
+            OPEN_ISSUE=$(gh issue create \
+              --repo "$REPO_FULL" \
+              --title "[CI] Failure on main: ${WORKFLOW_NAME}" \
+              --label "ci-failure" \
+              --body "$ISSUE_BODY" | awk -F'/' '{print $NF}')
+            echo "Opened CI failure tracker issue #${OPEN_ISSUE}."
+          else
+            ALREADY_LOGGED=$(gh api "repos/${REPO_FULL}/issues/${OPEN_ISSUE}" \
+              | jq -r --arg m "$RUN_MARKER" 'if ((.body // "") | contains($m)) then "yes" else "no" end')
+            if [ "$ALREADY_LOGGED" = "no" ]; then
+              ALREADY_LOGGED=$(gh api --paginate "repos/${REPO_FULL}/issues/${OPEN_ISSUE}/comments" --slurp \
+                | jq -r --arg m "$RUN_MARKER" 'if ([.[][] | select((.body // "") | contains($m))] | length) > 0 then "yes" else "no" end')
+            fi
+
+            if [ "$ALREADY_LOGGED" = "no" ]; then
+              COMMENT_BODY=$(cat <<EOF
+          Additional failure recorded on \`${HEAD_BRANCH}\`:
+
+          - **Workflow:** ${WORKFLOW_NAME}
+          - **Conclusion:** \`${CONCLUSION}\`
+          - **Trigger:** \`${TRIGGER_EVENT}\`
+          - **Commit:** [\`${SHORT_SHA}\`](${COMMIT_URL})
+          - **Workflow Run:** [Inspect logs](${RUN_URL}) (${RUN_MARKER})
+
+          ### Failed Jobs
+          ${FAILED_JOBS}
+          EOF
+              )
+              gh issue comment "$OPEN_ISSUE" --repo "$REPO_FULL" --body "$COMMENT_BODY"
+              echo "Updated CI failure tracker issue #${OPEN_ISSUE}."
+            else
+              echo "Run ${RUN_ID} already recorded on issue #${OPEN_ISSUE}; skipping duplicate comment."
+            fi
+          fi
+
+          jq -n \
+            --arg repo "$REPO_FULL" \
+            --arg wf "$WORKFLOW_NAME" \
+            --arg conclusion "$CONCLUSION" \
+            --arg trigger "$TRIGGER_EVENT" \
+            --arg sha "$SHORT_SHA" \
+            --arg commit_url "$COMMIT_URL" \
+            --arg run_url "$RUN_URL" \
+            --arg jobs "$FAILED_JOBS" \
+            --arg issue "$OPEN_ISSUE" \
+            '{
+              embeds: [{
+                title: ("CI Failure on main: " + $wf),
+                url: $run_url,
+                color: 15158332,
+                fields: [
+                  {name: "Conclusion", value: ("`" + $conclusion + "`"), inline: true},
+                  {name: "Trigger", value: ("`" + $trigger + "`"), inline: true},
+                  {name: "Commit", value: ("[`" + $sha + "`](" + $commit_url + ")"), inline: true},
+                  {name: "Failed Jobs", value: ($jobs[:1000]), inline: false},
+                  {name: "Issue Tracker", value: ("#" + $issue), inline: true}
+                ],
+                footer: {text: $repo}
+              }]
+            }' > discord_failure.json
+          send_discord discord_failure.json

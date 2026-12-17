@@ -9,7 +9,7 @@ import threading
 import webbrowser
 
 from .. import constants, sucatalog
-from ..datasets import os_data, smbios_data, cpu_data
+from ..datasets import os_data
 from ..support import macos_installer_handler, utilities, network_handler
 from ..wx_gui import gui_support, gui_strings
 
@@ -224,33 +224,6 @@ class macOSInstallerCatalogPanel(wx.Panel):
             return
         selected = installers[selected_item]
         logging.info(f"Selected macOS {selected['Version']} ({selected['Build']})")
-
-        problems = []
-        model = self.constants.custom_model or self.constants.computer.real_model
-        if model in smbios_data.smbios_dictionary and selected["InstallAssistant"]["XNUMajor"] >= os_data.os_data.ventura:
-            if smbios_data.smbios_dictionary[model]["CPU Generation"] <= cpu_data.CPUGen.penryn or model in ["MacPro4,1", "MacPro5,1", "Xserve3,1"]:
-                problems.append("Lack of internal Keyboard/Trackpad in macOS installer." if model.startswith("MacBook") else "Lack of internal Keyboard/Mouse in macOS installer.")
-
-        if problems:
-            logging.warning(f"Potential issues with {model} and {selected['Version']} ({selected['Build']}): {problems}")
-            dlg = wx.MessageDialog(
-                self.app,
-                f"Your model ({model}) may not be fully supported by this installer. You may encounter the following issues:\n\n"
-                + "\n".join(problems)
-                + "\n\nFor more information, see associated page. Otherwise, we recommend using macOS Monterey.",
-                "Potential Issues",
-                wx.YES_NO | wx.CANCEL | wx.ICON_WARNING,
-            )
-            dlg.SetYesNoCancelLabels("View GitHub Issue", "Download Anyways", "Cancel")
-            try:
-                res = dlg.ShowModal()
-            finally:
-                dlg.Destroy()
-            if res == wx.ID_CANCEL:
-                return
-            if res == wx.ID_YES:
-                webbrowser.open("https://github.com/dortania/OpenCore-Legacy-Patcher/issues/1021")
-                return
 
         if (
             not self.constants.custom_model

@@ -1,0 +1,20 @@
+target-version = "py311"
+line-length = 120
+
+[lint]
+select = [
+    "E9",
+    "F",
+    "B006",
+    "B007",
+    "B009",
+    "B010",
+    "B015",
+    "B018",
+    "B023",
+    "B026",
+    "B033",
+]
+
+[lint.per-file-ignores]
+"**/__init__.py" = ["F401"]

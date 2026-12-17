@@ -87,7 +87,6 @@ UNUSED_TOOLS = [
 ]
 
 IMPORTANT_UTILITIES = [
-    "macserial",
     "ocvalidate",
     "disklabel",
 ]

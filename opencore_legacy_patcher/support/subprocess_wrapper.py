@@ -378,13 +378,13 @@ def generate_log(process: subprocess.CompletedProcess) -> str:
     _returned_error = __resolve_privileged_helper_errors(process.returncode)
     if _returned_error:
         output += f"        Likely Enum: {_returned_error}\n"
-    output += f"    Standard Output:\n"
+    output += "    Standard Output:\n"
     if process.stdout:
         stdout_str = process.stdout.decode("utf-8", errors="replace") if isinstance(process.stdout, bytes) else str(process.stdout)
         output += __format_output(stdout_str)
     else:
         output += "        None\n"
-    output += f"    Standard Error:\n"
+    output += "    Standard Error:\n"
     if process.stderr:
         stderr_str = process.stderr.decode("utf-8", errors="replace") if isinstance(process.stderr, bytes) else str(process.stderr)
         output += __format_output(stderr_str)

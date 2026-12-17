@@ -1,5 +1,5 @@
 THIRD-PARTY SOFTWARE NOTICES AND LICENSES
-T2-OCLP-RnD (OpenCore Legacy Patcher T2 R&D Fork)
+OpenCore Legacy Patcher T2 (cook0001/T2-OCLP-RnD)
 https://github.com/cook0001/T2-OCLP-RnD
 
 This product includes software developed by Dortania and OpenCore Legacy Patcher
@@ -33,7 +33,7 @@ FORK MODIFICATIONS BY DANIEL COOK (cook0001) ARE PROVIDED UNDER THE SAME TERMS A
 
 A. BSD 3-Clause Components
 - OpenCorePkg 1.0.9 (OpenCore.efi, OpenRuntime.efi, OpenCanopy.efi,
-  OpenLinuxBoot.efi, ResetNvramEntry.efi, ocvalidate, macserial, disklabel,
+  OpenLinuxBoot.efi, ResetNvramEntry.efi, ocvalidate, disklabel,
   RsaTool, create_vault.sh, sign.command)
   https://github.com/acidanthera/OpenCorePkg
   Copyright (c) 2016-2017 The HermitCrabs Lab; 2016-2020 Download-Fritz;
@@ -48,38 +48,9 @@ A. BSD 3-Clause Components
 - Lilu 1.7.2
   https://github.com/acidanthera/Lilu
   Copyright (c) 2016-2020 vit9696 and Acidanthera contributors.
-- WhateverGreen 1.7.1 and 1.6.9-Navi (with Navi backlight patch)
-  https://github.com/acidanthera/WhateverGreen
-  Copyright (c) 2018 vit9696 and Acidanthera contributors.
-- AirportBrcmFixup 2.2.1
-  https://github.com/acidanthera/AirportBrcmFixup
-  Copyright (c) 2017 lvs1974 and Acidanthera contributors.
-- AppleALC 1.6.3 and 1.6.3-Jazzzny
-  https://github.com/acidanthera/AppleALC
-  Copyright (c) 2016-2017 vit9696 and Acidanthera contributors (modified by Jazzzny).
-- CPUFriend 1.3.0
-  https://github.com/acidanthera/CPUFriend
-  Copyright (c) 2017-2022 PMheart and Acidanthera contributors.
-- CryptexFixup 1.0.5
-  https://github.com/acidanthera/CryptexFixup
-  Copyright (c) 2022 Mykola Grymalyuk and Acidanthera contributors.
 - DebugEnhancer 1.1.1
   https://github.com/acidanthera/DebugEnhancer
   Copyright (c) 2017-2019 lvs1974 and Acidanthera contributors.
-- FeatureUnlock 1.1.8
-  https://github.com/acidanthera/FeatureUnlock
-  Copyright (c) 2021 Mykola Grymalyuk, vit9696, and Acidanthera contributors.
-- RestrictEvents 1.1.7
-  https://github.com/acidanthera/RestrictEvents
-  Copyright (c) 2020 vit9696 and Acidanthera contributors.
-- EFICheckDisabler 1.0 (derived from RestrictEvents)
-  Copyright (c) 2020 vit9696; Dortania contributors.
-- RSRHelper 1.0.2
-  https://github.com/khronokernel/RSRHelper
-  Copyright (c) 2021-2022 Mykola Grymalyuk.
-- Innie 1.3.1
-  https://github.com/cdf/Innie
-  Copyright (c) 2020-2022 cdf.
 - py_sip_xnu (Python runtime dependency)
   https://github.com/khronokernel/py_sip_xnu
   Copyright (c) Mykola Grymalyuk.
@@ -91,83 +62,48 @@ A. BSD 3-Clause Components
   https://github.com/kjd/idna
   Copyright (c) 2013-2024 Kim Davies.
 
-B. BSD 2-Clause and BSD 2-Clause Plus Patent Components
-- SimpleMSR 1.0.0 (BSD 2-Clause)
-  https://github.com/arter97/SimpleMSR
-  Copyright (c) 2018 Juhyung Park.
-- EDK II / OcBinaryData UEFI Drivers: ExFatDxeLegacy.efi, NvmExpressDxe.efi,
-  UsbBusDxe.efi, XhciDxe.efi (BSD-2-Clause-Patent)
-  https://github.com/tianocore/edk2
-  https://github.com/acidanthera/OcBinaryData
-  Copyright (c) 2019 TianoCore and contributors.
+B. Dual Apache-2.0 / BSD 2-Clause Components
 - packaging (Python runtime dependency; dual Apache-2.0 OR BSD-2-Clause)
   https://github.com/pypa/packaging
 
-C. Dual BSD 3-Clause + GNU GPL v2.0 Components
-- NVMeFix 1.1.3-PMFix (BSD-3-Clause for Acidanthera NVMeFix code + GPL-2.0 for
-  Linux kernel NVMe quirk tables; modified by Daniel Cook to initialize
-  entry.nstates before IOPMPowerState[] allocation in initActivePM())
-  Upstream source: https://github.com/acidanthera/NVMeFix
-  Copyright (c) 2019 acidanthera; Linux kernel contributors.
-
-D. GNU GPL v2.0 Components
-- BlueToolFixup 2.7.2 (from acidanthera/BrcmPatchRAM)
-  https://github.com/acidanthera/BrcmPatchRAM
-  Licensed under GNU General Public License v2.0.
+C. GNU GPL v2.0 Components
 - PyInstaller (bundled bootloader and runtime hooks)
   https://github.com/pyinstaller/pyinstaller
   Licensed under GNU GPL v2.0-or-later with the PyInstaller Bootloader
   Exception (reproduced below).
 
-E. GNU GPL v3.0-or-later Components
+D. GNU GPL v3.0-or-later Components
 - GNU strings (GNU Binutils 2.41, bundled in payloads/Tools/CreateVault/strings)
   Copyright (C) 2023 Free Software Foundation, Inc.
   Upstream source: https://ftp.gnu.org/gnu/binutils/binutils-2.41.tar.xz
   Licensed under GNU General Public License v3.0 or later.
 
-F. Apache License 2.0 Components
+E. Apache License 2.0 Components
 - OpenSSL 3.1.3 (bundled in payloads/Tools/CreateVault/openssl)
   https://www.openssl.org/
   Copyright (c) 1998-2023 The OpenSSL Project Authors.
 - requests (Python runtime dependency)
   https://github.com/psf/requests
 
-G. wxWindows Library Licence 3.1 (LGPL v2.0-or-later with wxWindows Exception)
+F. wxWindows Library Licence 3.1 (LGPL v2.0-or-later with wxWindows Exception)
 - wxPython 4.2.2 / wxWidgets (bundled GUI framework)
   https://github.com/wxWidgets/Phoenix
   https://github.com/wxWidgets/wxWidgets
 
-H. Mozilla Public License 2.0 Components
+G. Mozilla Public License 2.0 Components
 - certifi (Python runtime dependency)
   https://github.com/certifi/python-certifi
 
-I. MIT and Public Domain Components
+H. MIT and Public Domain Components
 - pyobjc (MIT) - https://github.com/ronaldoussoren/pyobjc
 - markdown2 (MIT) - https://github.com/trentm/python-markdown2
 - urllib3 (MIT) - https://github.com/urllib3/urllib3
 - charset-normalizer (MIT) - https://github.com/jawah/charset_normalizer
 - py-applescript (Public Domain) - https://github.com/rdhyee/py-applescript
 
-J. All Rights Reserved / Respective Authors and Apple Binaries
-- AMFIPass 1.4.1 - Copyright (c) 2022-2023 Dhinak G. All rights reserved.
-- AutoPkgInstaller 1.0.4 - Copyright (c) 2022 Khronokernel / Dortania. All rights reserved.
-- CSLVFixup 2.6.1 - Copyright (c) Dhinak G / Acidanthera. All rights reserved.
-- RSRRepair - Copyright (c) Khronokernel / flagersgit. All rights reserved.
-- purgePendingUpdate - Dortania. All rights reserved.
-- diags.efi, ASPP-Override, BacklightInjector, Bluetooth-Spoof, ECM-Override,
-  SMC-Spoof - Dortania. All rights reserved.
-- AMDGOP.efi, NVGOP_GK.efi - Respective GPU GOP / Dortania authors.
-- FixPCIeLinkRate.efi - joevt (https://github.com/joevt/joevtApps).
-- AMDGPUWakeHandler 1.0.0 - Copyright (c) 2017 Hugo Pires (blackgate). All rights reserved.
-- KDKlessWorkaround 1.0.0 - Copyright (c) 2021-2022 flagers. All rights reserved.
-- LegacyKeyboardInjector 1.0.0 - Copyright (c) 2023 Jazzzny. All rights reserved.
-- AAAMouSSE 0.95, telemetrap 1.0.0, SurPlus - Syncretic. All rights reserved.
-- VMM Patch Set - parrotgeek1. All rights reserved.
-- LegacyUSBVideoSupport 1.0.0 - parrotgeek1 / Apple Inc.
-- Apple Binaries (including apfs_aligned.efi, IOS3XeFamily.kext, and legacy
-  macOS kexts in payloads.dmg; Universal-Binaries.dmg / PatcherSupportPkg is
-  not bundled in the T2-only .app because Apple T2 Macs keep SSV sealed on
-  macOS Tahoe) - Copyright (c) Apple Inc. and respective patch authors. All
+I. All Rights Reserved / Respective Authors and Apple Binaries
+- diags.efi - Dortania. All rights reserved.
+- apfs_aligned.efi - Copyright (c) Apple Inc. and respective authors. All
   rights reserved.
 
 3. VERBATIM LICENSE TEXTS
@@ -252,10 +188,8 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
 OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
 ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-=== Standard BSD 3-Clause License (Lilu, WhateverGreen, AirportBrcmFixup,
-    AppleALC, CPUFriend, CryptexFixup, DebugEnhancer, FeatureUnlock,
-    RestrictEvents, EFICheckDisabler, RSRHelper, Innie, NVMeFix [BSD portion],
-    py_sip_xnu, macos-pkg-builder, mac-signing-buddy, idna) ===
+Standard BSD 3-Clause License (Lilu, DebugEnhancer, py_sip_xnu,
+macos-pkg-builder, mac-signing-buddy, idna)
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -280,13 +214,7 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-SimpleMSR (BSD 2-Clause)
-
-SimpleMSR - An extremely simple kernel extension for macOS
-Copyright (c) 2018 Juhyung Park
-All rights reserved.
-
-BSD 2-Clause License (https://www.opensource.org/licenses/bsd-license.php)
+Standard BSD 2-Clause License (packaging)
 
 Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -308,60 +236,6 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
 ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-EDK II / OcBinaryData Drivers (BSD-2-Clause-Patent)
-
-Copyright (c) 2019, TianoCore and contributors.  All rights reserved.
-
-SPDX-License-Identifier: BSD-2-Clause-Patent
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice,
-   this list of conditions and the following disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
-
-Subject to the terms and conditions of this license, each copyright holder
-and contributor hereby grants to those receiving rights under this license
-a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-(except for failure to satisfy the conditions of this license) patent
-license to make, have made, use, offer to sell, sell, import, and otherwise
-transfer this software, where such license applies only to those patent
-claims, already acquired or hereafter acquired, licensable by such copyright
-holder or contributor that are necessarily infringed by:
-
-(a) their Contribution(s) (the licensed copyrights of copyright holders and
-    non-copyrightable additions of contributors, in source or binary form)
-    alone; or
-
-(b) combination of their Contribution(s) with the work of authorship to
-    which such Contribution(s) was added by such copyright holder or
-    contributor, if, at the time the Contribution is added, such addition
-    causes such combination to be necessarily infringed. The patent license
-    shall not apply to any other combinations which include the
-    Contribution.
-
-Except as expressly stated above, no rights or licenses from any copyright
-holder or contributor is granted under this license, whether expressly, by
-implication, estoppel or otherwise.
-
-DISCLAIMER
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.
 
 PyInstaller Bootloader Exception
 
@@ -495,8 +369,7 @@ GNU General Public License
 
 https://gnu.org/licenses/gpl-2.0.html
 
-=== GNU General Public License, Version 2 (BrcmPatchRAM / BlueToolFixup,
-    NVMeFix Linux Quirk Tables, PyInstaller) ===
+GNU General Public License, Version 2 (PyInstaller)
 
 GNU GENERAL PUBLIC LICENSE
                        Version 2, June 1991

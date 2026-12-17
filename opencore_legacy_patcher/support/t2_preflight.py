@@ -46,6 +46,8 @@ class T2HostState:
     filevault_enabled: bool | None = None
     apple_vtd_attached: bool | None = None
     t2_wifi_firmware_staged: bool | None = None
+    sip_status: int | None = None
+    ssv_sealed: bool | None = None
 
 
 @dataclass
@@ -163,6 +165,29 @@ def _probe_apple_vtd() -> bool | None:
         return None
 
 
+def _probe_ssv_sealed() -> bool | None:
+    try:
+        proc = subprocess.run(
+            ["/usr/sbin/diskutil", "apfs", "list"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return None
+        for line in (proc.stdout or "").splitlines():
+            if "Snapshot Sealed:" in line:
+                value = line.split("Snapshot Sealed:", 1)[1].strip().lower()
+                if value == "yes":
+                    return True
+                if value == "no":
+                    return False
+    except (subprocess.SubprocessError, OSError) as exc:
+        logger.debug("t2_preflight: APFS seal probe failed: %s", exc)
+    return None
+
+
 def _probe_t2_wifi_staged(host_model: str) -> bool | None:
     spec = t2_wifi_firmware.get_model_wifi_spec(host_model)
     if spec is None:
@@ -223,6 +248,8 @@ def probe_t2_host_state(host_model: str) -> T2HostState:
         filevault_enabled=_probe_filevault(),
         apple_vtd_attached=_probe_apple_vtd(),
         t2_wifi_firmware_staged=_probe_t2_wifi_staged(host_model),
+        sip_status=utilities.get_sip_status(),
+        ssv_sealed=_probe_ssv_sealed(),
     )
 
 
@@ -231,7 +258,7 @@ def evaluate_t2_preflight(
     target_model: str,
 ) -> T2PreflightResult:
     """Evaluate read-only T2 host state and classify blockers vs warnings."""
-    if not utilities.is_t2_mac(target_model) or target_model != state.host_model:
+    if not utilities.is_unsupported_t2_mac(target_model) or target_model != state.host_model:
         return T2PreflightResult(status="not_applicable")
 
     blocks: list[str] = []
@@ -320,6 +347,18 @@ def evaluate_t2_preflight(
             "internal SSD/SEP keys and triggers Activation Lock)."
         )
 
+    if state.sip_status is not None and state.sip_status != 0:
+        warnings.append(
+            f"System Integrity Protection (SIP) is modified (0x{state.sip_status:x}). "
+            "OpenCore Legacy Patcher T2 does not use root patching; keeping SIP fully enabled (0x0) is recommended."
+        )
+
+    if state.ssv_sealed is False:
+        warnings.append(
+            "The booted APFS System Volume snapshot is unsealed. OpenCore Legacy Patcher T2 does not patch "
+            "the root volume; a clean sealed macOS volume keeps SSV, FileVault, and Touch ID intact."
+        )
+
     wifi_spec = t2_wifi_firmware.get_model_wifi_spec(target_model)
     if wifi_spec is not None:
         chip, subdir, verified = wifi_spec
@@ -328,8 +367,8 @@ def evaluate_t2_preflight(
                 warnings.append(
                     f"{target_model} ({chip}) uses SSV-safe local Wi-Fi firmware under "
                     f"/usr/local/share/firmware/wifi/{subdir}/ (keeps SSV, FileVault, and Touch ID intact). "
-                    "Before booting macOS Tahoe, stage your local pre-Tahoe donor firmware with "
-                    "'--stage_t2_wifi'."
+                    "Before booting macOS Tahoe, stage your local pre-Tahoe donor firmware using "
+                    "'T2 Pre-Flight & Wi-Fi' or '--stage_t2_wifi'."
                 )
         else:
             warnings.append(
@@ -354,8 +393,8 @@ def evaluate_t2_preflight(
 
 
 def run_t2_preflight(target_model: str, host_model: str) -> T2PreflightResult:
-    """Probe the live host (only when targeting the same T2 model) and evaluate pre-flight gates."""
-    if not utilities.is_t2_mac(target_model) or target_model != host_model:
+    """Probe the live host (only when targeting the same Tahoe-dropped T2 model) and evaluate pre-flight gates."""
+    if not utilities.is_unsupported_t2_mac(target_model) or target_model != host_model:
         return T2PreflightResult(status="not_applicable")
     state = probe_t2_host_state(host_model)
     return evaluate_t2_preflight(state, target_model)
@@ -389,6 +428,13 @@ def format_preflight_report(state: T2HostState, result: T2PreflightResult) -> st
     bridge_label = state.bridge_build or state.boot_rom_version or "Unavailable"
     vtd_label = {True: "Attached", False: "Not attached"}.get(state.apple_vtd_attached, "Unavailable")
     fv_label = {True: "On", False: "Off"}.get(state.filevault_enabled, "Unavailable")
+    if state.sip_status is None:
+        sip_label = "Unavailable"
+    elif state.sip_status == 0:
+        sip_label = "Enabled (0x0)"
+    else:
+        sip_label = f"Modified (0x{state.sip_status:x})"
+    ssv_label = {True: "Sealed", False: "Unsealed"}.get(state.ssv_sealed, "Unavailable")
 
     lines = [
         f"Host Model: {state.host_model}",
@@ -396,6 +442,8 @@ def format_preflight_report(state: T2HostState, result: T2PreflightResult) -> st
         f"Startup Security Policy: {sb_label}",
         f"bridgeOS: {bridge_label}",
         f"AppleVTD IOMMU: {vtd_label}",
+        f"System Integrity Protection (SIP): {sip_label}",
+        f"APFS Signed System Volume (SSV): {ssv_label}",
         f"FileVault: {fv_label}",
     ]
     if state.t2_wifi_firmware_staged is not None:

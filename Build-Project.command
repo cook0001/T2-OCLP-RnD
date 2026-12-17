@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Build-Project.command: Generate standard and/or OCPBP-bundled OpenCore-Patcher apps and installers
+Build-Project.command: Generate OpenCore Legacy Patcher T2 application and installer packages.
 """
 
 import os
@@ -14,16 +14,12 @@ from ci_tooling.build_modules import (
     application,
     disk_images,
     package,
-    sign_notarize
+    sign_notarize,
 )
 
 
 def main() -> None:
-    """
-    Parse Command Line Arguments
-    """
-
-    parser = argparse.ArgumentParser(description="Build OpenCore Legacy Patcher Suite", add_help=False)
+    parser = argparse.ArgumentParser(description="Build OpenCore Legacy Patcher T2 Suite", add_help=False)
 
     # Signing Parameters
     parser.add_argument("--application-signing-identity", type=str, help="Application Signing Identity")
@@ -41,21 +37,12 @@ def main() -> None:
     parser.add_argument("--git-commit-date", type=str, help="Git Commit Date", default=None)
 
     # Local Build Parameters
-    parser.add_argument("--reset-dmg-cache", action="store_true", help="Redownload PatcherSupportPkg.dmg and regenerate payloads.dmg", default=False)
+    parser.add_argument("--reset-dmg-cache", action="store_true", help="Regenerate payloads.dmg", default=False)
     parser.add_argument("--reset-pyinstaller-cache", action="store_true", help="Clean PyInstaller Cache", default=False)
-    parser.add_argument(
-        "--build-variant",
-        type=str,
-        choices=["standard", "ocpbp", "all"],
-        default="standard",
-        help="Build variant: standard (regular OCLP), ocpbp (OCPBP-bundled OCLP + standalone ocpbp), or all (both)",
-    )
 
     # CI/CD Parameters for individual steps
-    # If not specified, will run all steps for the selected --build-variant
     parser.add_argument("--run-as-individual-steps", action="store_true", help="CI: Run as individual steps", default=False)
     parser.add_argument("--prepare-application", action="store_true", help="CI: Prepare Application", default=False)
-    parser.add_argument("--prepare-ocpbp", action="store_true", help="CI: Prepare Headless ocpbp Binary", default=False)
     parser.add_argument("--prepare-package", action="store_true", help="CI: Prepare Package", default=False)
     parser.add_argument("--prepare-assets", action="store_true", help="CI: Prepare Assets", default=False)
 
@@ -66,46 +53,20 @@ def main() -> None:
     # Help
     parser.add_argument("--help", action="store_true", help="Show this help message and exit", default=False)
 
-    # Parse Arguments
     args = parser.parse_args()
 
     if args.help:
         parser.print_help()
-        print("\n\nExamples:")
-        print("$ python3 Build-Project.command                      # Standard OCLP build")
-        print("$ python3 Build-Project.command --build-variant ocpbp  # OCPBP-bundled OCLP + standalone ocpbp")
-        print("$ python3 Build-Project.command --build-variant all    # Both Standard and OCPBP builds")
+        print("\n\nExample:")
+        print("$ python3 Build-Project.command")
         sys.exit(0)
 
-    # Set 'Current Working Directory' to script directory
     os.chdir(Path(__file__).resolve().parent)
-
-    build_standard = args.build_variant in ("standard", "all")
-    build_ocpbp = args.build_variant in ("ocpbp", "all")
 
     if (args.run_as_individual_steps is False) or (args.run_as_individual_steps and args.prepare_assets):
         disk_images.GenerateDiskImages(args.reset_dmg_cache).generate()
 
-    if (args.run_as_individual_steps is False and build_ocpbp) or (args.run_as_individual_steps and args.prepare_ocpbp):
-        headless_builder = application.GenerateHeadlessApplication(
-            reset_pyinstaller_cache=args.reset_pyinstaller_cache,
-        )
-        headless_builder.generate()
-
-        sign_notarize.SignAndNotarize(
-            path=Path("dist/ocpbp"),
-            signing_identity=args.application_signing_identity,
-            notarization_apple_id=args.notarization_apple_id,
-            notarization_password=args.notarization_password,
-            notarization_team_id=args.notarization_team_id,
-            notarization_keychain_profile=args.notarization_keychain_profile,
-            entitlements=Path("./ci_tooling/entitlements/entitlements.plist"),
-        ).sign_and_notarize()
-
-        headless_builder.stage_standalone_bundle(Path("dist/ocpbp-standalone"))
-
     if (args.run_as_individual_steps is False) or (args.run_as_individual_steps and args.prepare_application):
-        # Prepare Privileged Helper Tool
         sign_notarize.SignAndNotarize(
             path=Path("./ci_tooling/privileged_helper_tool/com.dortania.opencore-legacy-patcher.privileged-helper"),
             signing_identity=args.application_signing_identity,
@@ -115,79 +76,36 @@ def main() -> None:
             notarization_keychain_profile=args.notarization_keychain_profile,
         ).sign_and_notarize()
 
-        if build_standard:
-            application.GenerateApplication(
-                reset_pyinstaller_cache=args.reset_pyinstaller_cache,
-                git_branch=args.git_branch,
-                git_commit_url=args.git_commit_url,
-                git_commit_date=args.git_commit_date,
-                analytics_key=args.analytics_key,
-                analytics_endpoint=args.analytics_endpoint,
-                include_ocpbp=False,
-                output_dir=Path("./dist"),
-            ).generate()
+        application.GenerateApplication(
+            reset_pyinstaller_cache=args.reset_pyinstaller_cache,
+            git_branch=args.git_branch,
+            git_commit_url=args.git_commit_url,
+            git_commit_date=args.git_commit_date,
+            analytics_key=args.analytics_key,
+            analytics_endpoint=args.analytics_endpoint,
+            output_dir=Path("./dist"),
+        ).generate()
 
-            sign_notarize.SignAndNotarize(
-                path=Path("dist/OpenCore-Patcher.app"),
-                signing_identity=args.application_signing_identity,
-                notarization_apple_id=args.notarization_apple_id,
-                notarization_password=args.notarization_password,
-                notarization_team_id=args.notarization_team_id,
-                notarization_keychain_profile=args.notarization_keychain_profile,
-                entitlements=Path("./ci_tooling/entitlements/entitlements.plist"),
-            ).sign_and_notarize()
-
-        if build_ocpbp:
-            application.GenerateApplication(
-                reset_pyinstaller_cache=args.reset_pyinstaller_cache and not build_standard,
-                git_branch=args.git_branch,
-                git_commit_url=args.git_commit_url,
-                git_commit_date=args.git_commit_date,
-                analytics_key=args.analytics_key,
-                analytics_endpoint=args.analytics_endpoint,
-                include_ocpbp=True,
-                output_dir=Path("./dist/ocpbp-variant"),
-            ).generate()
-
-            sign_notarize.SignAndNotarize(
-                path=Path("dist/ocpbp-variant/OpenCore-Patcher.app"),
-                signing_identity=args.application_signing_identity,
-                notarization_apple_id=args.notarization_apple_id,
-                notarization_password=args.notarization_password,
-                notarization_team_id=args.notarization_team_id,
-                notarization_keychain_profile=args.notarization_keychain_profile,
-                entitlements=Path("./ci_tooling/entitlements/entitlements.plist"),
-            ).sign_and_notarize()
+        sign_notarize.SignAndNotarize(
+            path=Path("dist/OpenCore-Patcher.app"),
+            signing_identity=args.application_signing_identity,
+            notarization_apple_id=args.notarization_apple_id,
+            notarization_password=args.notarization_password,
+            notarization_team_id=args.notarization_team_id,
+            notarization_keychain_profile=args.notarization_keychain_profile,
+            entitlements=Path("./ci_tooling/entitlements/entitlements.plist"),
+        ).sign_and_notarize()
 
     if (args.run_as_individual_steps is False) or (args.run_as_individual_steps and args.prepare_package):
-        pkgs_to_sign: list[Path] = []
+        package.GeneratePackage(
+            app_path=Path("./dist/OpenCore-Patcher.app"),
+            include_uninstaller=True,
+        ).generate()
 
-        if build_standard:
-            package.GeneratePackage(
-                app_path=Path("./dist/OpenCore-Patcher.app"),
-                include_ocpbp=False,
-                include_uninstaller=True,
-            ).generate()
-            pkgs_to_sign.extend([
-                Path("dist/OpenCore-Patcher.pkg"),
-                Path("dist/OpenCore-Patcher-Uninstaller.pkg"),
-                Path("dist/AutoPkg-Assets.pkg"),
-            ])
-
-        if build_ocpbp:
-            package.GeneratePackage(
-                app_path=Path("./dist/ocpbp-variant/OpenCore-Patcher.app"),
-                include_ocpbp=True,
-                include_uninstaller=not build_standard,
-            ).generate()
-            pkgs_to_sign.extend([
-                Path("dist/OpenCore-Patcher-OCPBP.pkg"),
-                Path("dist/AutoPkg-Assets-OCPBP.pkg"),
-            ])
-            if not build_standard:
-                pkgs_to_sign.append(Path("dist/OpenCore-Patcher-Uninstaller.pkg"))
-
-        for pkg_path in pkgs_to_sign:
+        for pkg_path in (
+            Path("dist/OpenCore-Patcher.pkg"),
+            Path("dist/OpenCore-Patcher-Uninstaller.pkg"),
+        ):
             sign_notarize.SignAndNotarize(
                 path=pkg_path,
                 signing_identity=args.installer_signing_identity,
@@ -198,7 +116,7 @@ def main() -> None:
             ).sign_and_notarize()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     _start = time.time()
     main()
     print(f"Build script completed in {str(round(time.time() - _start, 2))} seconds")

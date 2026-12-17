@@ -19,12 +19,10 @@ install_wx_stubs_if_needed()
 
 from opencore_legacy_patcher import constants
 from opencore_legacy_patcher.support import (
-    kdk_handler,
+    install,
     macos_installer_handler,
-    metallib_handler,
     reroute_payloads,
     subprocess_wrapper,
-    updates,
     utilities,
 )
 from opencore_legacy_patcher.wx_gui import (
@@ -71,12 +69,10 @@ class ProgressAndCopyUtilitiesTests(unittest.TestCase):
         self.assertAlmostEqual(tracker.eta_seconds(now=102.0), 8.0)
         self.assertEqual(tracker.eta_text(now=102.0), "8s")
 
-        # Non-advancing sample past stall_threshold flags stalled and decays rate toward average
         tracker.update(200.0, now=108.0)
         self.assertTrue(tracker.is_stalled(now=108.0))
         self.assertLess(tracker.speed(now=108.0), 100.0)
 
-        # Completion never reports stalled and ETA reaches 0
         tracker.update(1500.0, now=110.0)
         self.assertEqual(tracker.percent(), 100.0)
         self.assertFalse(tracker.is_stalled(now=120.0))
@@ -104,7 +100,6 @@ class ProgressAndCopyUtilitiesTests(unittest.TestCase):
             self.assertEqual(updates_seen[-1], (len(payload), len(payload)))
             self.assertGreaterEqual(len(updates_seen), 5)
 
-            # Cancellation aborts cleanly and removes partial destination file
             cancel = threading.Event()
             dst_cancel = tmp_path / "cancelled.bin"
 
@@ -123,7 +118,6 @@ class ProgressAndCopyUtilitiesTests(unittest.TestCase):
             self.assertFalse(ok_cancel)
             self.assertFalse(dst_cancel.exists())
 
-            # Recursive directory copy preserves nested files and symlinks
             src_dir = tmp_path / "tree_src"
             (src_dir / "nested").mkdir(parents=True)
             (src_dir / "a.bin").write_bytes(b"a" * 50_000)
@@ -176,7 +170,7 @@ class ProgressAndCopyUtilitiesTests(unittest.TestCase):
         msgs = []
         with mock.patch("opencore_legacy_patcher.support.utilities.subprocess.Popen", return_value=_FakeProc(stream_data, 0)) as popen_mock:
             rc, out, cancelled = utilities.hdiutil_verify_with_progress(
-                "/tmp/BaseSystem.dmg",
+                "/tmp/SharedSupport.dmg",
                 on_progress=pcts.append,
                 on_message=msgs.append,
             )
@@ -187,7 +181,7 @@ class ProgressAndCopyUtilitiesTests(unittest.TestCase):
         self.assertIn("Initializing...", msgs)
         self.assertIn("Checksumming Protective Master Boot Record (MBR : 0)", msgs)
         self.assertIn("PERCENT:100.0", out)
-        self.assertEqual(popen_mock.call_args.args[0], ["/usr/bin/hdiutil", "verify", "-puppetstrings", "/tmp/BaseSystem.dmg"])
+        self.assertEqual(popen_mock.call_args.args[0], ["/usr/bin/hdiutil", "verify", "-puppetstrings", "/tmp/SharedSupport.dmg"])
 
     def test_parse_installer_and_createinstallmedia_lines(self) -> None:
         self.assertEqual(utilities.parse_installer_progress_line("installer:%42.750000"), (42.75, None))
@@ -199,7 +193,7 @@ class ProgressAndCopyUtilitiesTests(unittest.TestCase):
         self.assertEqual(utilities.parse_createinstallmedia_line("Copying to disk: 0%... 30%... 60%"), (60.0, "Copying macOS installer to USB drive..."))
         self.assertEqual(utilities.parse_createinstallmedia_line("Making disk bootable..."), (None, "Making USB drive bootable..."))
         self.assertEqual(utilities.parse_createinstallmedia_line("Copying boot files..."), (None, "Copying boot files..."))
-        pct, msg = utilities.parse_createinstallmedia_line("Install media now available at \"/Volumes/Install macOS Sequoia\"")
+        pct, msg = utilities.parse_createinstallmedia_line('Install media now available at "/Volumes/Install macOS Tahoe"')
         self.assertEqual(pct, 100.0)
         self.assertIn("Install media now available at", msg)
 
@@ -259,12 +253,10 @@ class SubprocessStreamingTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0)
             popen_stream.assert_called_once_with([str(fake_bin), "--flag"], on_line=lines.append)
 
-        # Verify _run_osascript_streaming tails temp file and removes it on exit
         seen_tail = []
         created_paths = []
 
         def _fake_osascript(argv, **_kwargs):
-            # Extract redirected temp log path from AppleScript command
             script_str = argv[2]
             marker = "> "
             idx = script_str.rfind(marker)
@@ -320,7 +312,6 @@ class PayloadRouterAndStagingTests(unittest.TestCase):
                 c.staging_path.mkdir(parents=True, exist_ok=True)
                 self.assertTrue(c.staging_path.is_dir())
                 self.assertIs(c._payload_router, router)
-                # Idempotent unmount when not mounted does not raise
                 router.unmount()
                 router.unmount()
             finally:
@@ -366,7 +357,6 @@ class PayloadRouterAndStagingTests(unittest.TestCase):
                 try:
                     self.assertTrue(router._mounted)
                     self.assertEqual(c.payload_mount_error, "")
-                    # Unmount once: should detach once; second unmount is a no-op
                     detach_calls.clear()
                     router.unmount()
                     router.unmount()
@@ -377,65 +367,12 @@ class PayloadRouterAndStagingTests(unittest.TestCase):
                         router.temp_dir.cleanup()
 
 
-class AutoPkgResolutionAndWorkflowTests(unittest.TestCase):
-    def test_resolve_autopkg_assets_url_priority_and_prerelease_fallback(self) -> None:
-        c = constants.Constants()
-        c.patcher_version = "3.0.0"
-
-        # 1. Exact tag URL wins when reachable
-        with mock.patch.object(updates.network_handler.NetworkUtilities, "validate_link", side_effect=[True]):
-            url = updates.resolve_autopkg_assets_url(c, prefer_ocpbp=False)
-        self.assertEqual(url, c.installer_pkg_url)
-
-        # 2. Falls back to prerelease list when direct URLs and /releases/latest fail
-        latest_404 = mock.MagicMock(status_code=404)
-        releases_ok = mock.MagicMock(status_code=200)
-        releases_ok.json.return_value = [
-            {
-                "tag_name": "3.0.0-draft",
-                "draft": True,
-                "prerelease": True,
-                "assets": [{"name": "AutoPkg-Assets.pkg", "browser_download_url": "https://example.com/draft.pkg"}],
-            },
-            {
-                "tag_name": "3.0.0-rc.5-patchcraft.5-ocpbp.1",
-                "draft": False,
-                "prerelease": True,
-                "assets": [
-                    {"name": "AutoPkg-Assets.pkg", "browser_download_url": "https://example.com/std.pkg"},
-                    {"name": "AutoPkg-Assets-OCPBP.pkg", "browser_download_url": "https://example.com/ocpbp.pkg"},
-                ],
-            },
-        ]
-
-        with (
-            mock.patch.object(updates.network_handler.NetworkUtilities, "validate_link", return_value=False),
-            mock.patch.object(updates.network_handler.NetworkUtilities, "get", side_effect=[latest_404, releases_ok]),
-        ):
-            url_std = updates.resolve_autopkg_assets_url(c, prefer_ocpbp=False)
-        self.assertEqual(url_std, "https://example.com/std.pkg")
-
-        with (
-            mock.patch.object(updates.network_handler.NetworkUtilities, "validate_link", return_value=False),
-            mock.patch.object(updates.network_handler.NetworkUtilities, "get", side_effect=[latest_404, releases_ok]),
-        ):
-            url_ocpbp = updates.resolve_autopkg_assets_url(c, prefer_ocpbp=True)
-        self.assertEqual(url_ocpbp, "https://example.com/ocpbp.pkg")
-
-        # 3. Returns None cleanly when all endpoints fail
-        with (
-            mock.patch.object(updates.network_handler.NetworkUtilities, "validate_link", return_value=False),
-            mock.patch.object(updates.network_handler.NetworkUtilities, "get", return_value=latest_404),
-        ):
-            self.assertIsNone(updates.resolve_autopkg_assets_url(c, prefer_ocpbp=False))
-
+class GuiLifecycleAndInstallerTests(unittest.TestCase):
     def test_ci_workflow_retention_days_is_30(self) -> None:
         yml = (REPO_ROOT / ".github/workflows/build-app-wxpython.yml").read_text(encoding="utf-8")
         self.assertNotIn("retention-days: 3\n", yml)
-        self.assertGreaterEqual(yml.count("retention-days: 30"), 5)
+        self.assertGreaterEqual(yml.count("retention-days: 30"), 2)
 
-
-class GuiLifecycleAndReworkTests(unittest.TestCase):
     def test_thread_handler_ignores_closed_or_deleted_text_ctrl(self) -> None:
         class _DeadTextCtrl:
             def __init__(self, deleted: bool = False, raise_err: bool = False) -> None:
@@ -456,16 +393,13 @@ class GuiLifecycleAndReworkTests(unittest.TestCase):
             with gui_support.capture_logs(live_ctrl) as handler:
                 handler.emit(gui_support.logging.LogRecord("t", 20, "", 0, "hello", (), None))
             self.assertEqual(live_ctrl.lines, ["hello\n"])
-            # After context exit, handler is closed and emits nothing
             handler.emit(gui_support.logging.LogRecord("t", 20, "", 0, "after", (), None))
             self.assertEqual(live_ctrl.lines, ["hello\n"])
 
-        # Missing wx.App during shutdown does not raise
         with mock.patch("opencore_legacy_patcher.wx_gui.gui_support.wx.CallAfter", side_effect=AssertionError("No wx.App created yet")):
             h_no_app = gui_support.ThreadHandler(live_ctrl)
             h_no_app.emit(gui_support.logging.LogRecord("t", 20, "", 0, "late", (), None))
 
-        # Deleted or RuntimeError TextCtrl never raises
         deleted_ctrl = _DeadTextCtrl(deleted=True)
         h2 = gui_support.ThreadHandler(deleted_ctrl)
         h2._append_safe(deleted_ctrl, "x\n")
@@ -496,7 +430,7 @@ class GuiLifecycleAndReworkTests(unittest.TestCase):
 
     def test_entry_point_teardown_runs_on_close_before_payload_unmount(self) -> None:
         c = constants.Constants()
-        c.commit_info = ("refs/tags/3.0.0", "2026-12-01", "")
+        c.commit_info = ("refs/tags/3.0.0", "2026-12-16", "")
         order = []
 
         class _FakeRouter:
@@ -543,14 +477,13 @@ class GuiLifecycleAndReworkTests(unittest.TestCase):
         frame.Close.assert_called_once()
         frame.navigate.assert_called_once_with("settings")
 
-        # navigate() no-ops when _closing is True
         frame2 = gui_main_menu.MainFrame.__new__(gui_main_menu.MainFrame)
         frame2._closing = True
         frame2.go_home = mock.MagicMock()
         gui_main_menu.MainFrame.navigate(frame2, "home")
         frame2.go_home.assert_not_called()
 
-    def test_home_panel_status_summary_host_vs_override_and_opencore(self) -> None:
+    def test_home_panel_status_summary_host_vs_native_t2_vs_override(self) -> None:
         hp = gui_main_menu.HomePanel.__new__(gui_main_menu.HomePanel)
         c = constants.Constants()
         c.detected_os_version = "15.5"
@@ -558,148 +491,30 @@ class GuiLifecycleAndReworkTests(unittest.TestCase):
         c.custom_model = None
         c.computer = types.SimpleNamespace(real_model="Macmini8,1", opencore_version="1.0.9")
         hp.constants = c
-        self.assertEqual(hp._format_status_summary(), "macOS 15.5 (24F74) • Host Model • OpenCore 1.0.9")
+        self.assertEqual(hp._format_status_summary(), "macOS 15.5 (24F74) • Supported T2 Host • OpenCore 1.0.9")
 
-        c.computer = types.SimpleNamespace(real_model="Macmini7,1", opencore_version="1.0.9")
+        c.computer = types.SimpleNamespace(real_model="iMac20,1", opencore_version=None)
         self.assertEqual(
             hp._format_status_summary(),
-            "macOS 15.5 (24F74) • Non-T2 Host (Select T2 Target Model in Settings) • OpenCore 1.0.9",
+            "macOS 15.5 (24F74) • Native Tahoe T2 Host (Select Target Model in Settings) • Native Boot",
+        )
+
+        c.computer = types.SimpleNamespace(real_model="Mac15,3", opencore_version=None)
+        self.assertEqual(
+            hp._format_status_summary(),
+            "macOS 15.5 (24F74) • Select T2 Target Model in Settings • Native Boot",
         )
 
         c.custom_model = "MacBookPro15,1"
-        c.computer.opencore_version = None
-        self.assertEqual(hp._format_status_summary(), "macOS 15.5 (24F74) • Target Override (Host: Macmini7,1) • Native Boot")
-
-    def test_flash_panel_autopkg_uses_resolver_local_staging_and_chunked_copy(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            staging = tmp_path / "staging"
-            usb_packages = tmp_path / "usb_packages"
-            usb_packages.mkdir()
-
-            c = constants.Constants()
-            c._staging_path_override = staging
-
-            panel = gui_macos_installer_flash.macOSInstallerFlashPanel.__new__(
-                gui_macos_installer_flash.macOSInstallerFlashPanel
-            )
-            panel.constants = c
-            panel.build_ocpbp_usb = False
-            panel.ocpbp_checkbox = None
-
-            logs = []
-            asset_state = {
-                "stage": "",
-                "detail": "",
-                "download": None,
-                "copy_label": None,
-                "copy_base_mb": 0.0,
-                "copy_done": 0,
-                "copy_total": 0,
-                "copy_tracker": None,
-                "log_fn": logs.append,
-                "cancel_event": threading.Event(),
-                "failed": [],
-            }
-
-            class _FakeDownload:
-                def __init__(self, url, path):
-                    self.url = url
-                    self.path = Path(path)
-                    self.download_complete = True
-                    self.error_msg = ""
-
-                def download(self, spawn_thread=False):
-                    self.path.parent.mkdir(parents=True, exist_ok=True)
-                    self.path.write_bytes(b"PKGDATA" * 100)
-
-            with (
-                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.updates.resolve_autopkg_assets_url", return_value="https://example.com/AutoPkg-Assets.pkg") as resolve_mock,
-                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.network_handler.DownloadObject", _FakeDownload),
-                mock.patch("opencore_legacy_patcher.support.utilities._set_nocache"),
-            ):
-                panel._auto_package_handler(usb_packages, "disk4", asset_state)
-
-            resolve_mock.assert_called_once_with(c, prefer_ocpbp=False)
-            self.assertEqual(asset_state["failed"], [])
-            self.assertEqual((usb_packages / "AutoPkg-Assets.pkg").read_bytes(), b"PKGDATA" * 100)
-            self.assertTrue(any("AutoPkg-Assets.pkg" in m for m in logs))
-            # Staged file was cleaned up from local APFS staging
-            self.assertFalse((staging / "AutoPkg-Assets.pkg").exists())
-
-    def test_flash_panel_kdk_stages_locally_on_apfs_and_copies_with_progress(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            staging = tmp_path / "staging"
-            usb_dir = tmp_path / "usb_packages"
-            usb_dir.mkdir()
-
-            c = constants.Constants()
-            c._staging_path_override = staging
-
-            panel = gui_macos_installer_flash.macOSInstallerFlashPanel.__new__(
-                gui_macos_installer_flash.macOSInstallerFlashPanel
-            )
-            panel.constants = c
-
-            asset_state = {
-                "stage": "",
-                "detail": "",
-                "download": None,
-                "copy_label": None,
-                "copy_base_mb": 0.0,
-                "copy_done": 0,
-                "copy_total": 0,
-                "copy_tracker": None,
-                "log_fn": lambda _m: None,
-                "cancel_event": threading.Event(),
-                "failed": [],
-            }
-
-            class _FakeKdkDl:
-                def __init__(self, target):
-                    self.target = Path(target)
-                    self.download_complete = True
-                    self.error_msg = ""
-
-                def download(self, spawn_thread=False):
-                    self.target.write_bytes(b"DMGDATA")
-
-            class _FakeKdkObj:
-                success = True
-                error_msg = ""
-                kdk_url_build = "24C101"
-                kdk_url_expected_size = 10_000
-
-                def retrieve_download(self, override_path=None):
-                    self.override_path = Path(override_path)
-                    return _FakeKdkDl(override_path)
-
-            fake_kdk = _FakeKdkObj()
-
-            def _fake_hdiutil(cmd, **_kwargs):
-                if "attach" in cmd:
-                    mp = Path(cmd[cmd.index("-mountpoint") + 1])
-                    (mp / "KernelDebugKit.pkg").write_bytes(b"KDKPKG" * 100)
-                return subprocess.CompletedProcess(cmd, 0, b"", b"")
-
-            with (
-                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.kdk_handler.KernelDebugKitObject", return_value=fake_kdk),
-                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.utilities.get_free_space", return_value=50_000_000_000),
-                mock.patch("opencore_legacy_patcher.wx_gui.gui_macos_installer_flash.subprocess.run", side_effect=_fake_hdiutil),
-                mock.patch("opencore_legacy_patcher.support.utilities._set_nocache"),
-            ):
-                panel._kdk_chainload("24C101", "15.2", usb_dir, "disk4", asset_state)
-
-            self.assertEqual(asset_state["failed"], [])
-            self.assertEqual(fake_kdk.override_path, staging / "KDK.dmg")
-            self.assertEqual((usb_dir / "KDK.pkg").read_bytes(), b"KDKPKG" * 100)
-            self.assertFalse((staging / "KDK.dmg").exists())
+        self.assertEqual(
+            hp._format_status_summary(),
+            "macOS 15.5 (24F74) • Target Override (Host: Mac15,3) • Native Boot",
+        )
 
     def test_flash_panel_validate_streams_hdiutil_progress(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             mount_root = Path(tmp)
-            app_dir = mount_root / "Install macOS Sequoia.app" / "Contents" / "SharedSupport"
+            app_dir = mount_root / "Install macOS Tahoe.app" / "Contents" / "SharedSupport"
             app_dir.mkdir(parents=True)
             (app_dir / "SharedSupport.dmg").write_bytes(b"dmg")
 
@@ -737,14 +552,13 @@ class GuiLifecycleAndReworkTests(unittest.TestCase):
         panel = gui_settings.SettingsPanel.__new__(gui_settings.SettingsPanel)
         panel.oc_settings_changed = False
         panel._building_pages = True
-        panel.settings = {"Boot": {"Timeout": {"override_function": mock.MagicMock()}}}
+        panel.settings = {"Boot": {"Timeout": {"variable": "oc_timeout"}}}
         evt = mock.MagicMock()
 
         panel._on_spinctrl(evt, "Boot", "Timeout")
         self.assertFalse(panel.oc_settings_changed)
-        panel.settings["Boot"]["Timeout"]["override_function"].assert_not_called()
 
-    def test_install_macos_installer_and_metallib_stream_verbose_progress(self) -> None:
+    def test_install_macos_installer_streams_verbose_progress_and_checks_space(self) -> None:
         pcts = []
         phases = []
 
@@ -768,7 +582,6 @@ class GuiLifecycleAndReworkTests(unittest.TestCase):
         self.assertEqual(pcts, [55.5])
         self.assertEqual(phases, ["Writing files..."])
 
-        # Missing package or insufficient free disk space fails cleanly without invoking installer
         with tempfile.TemporaryDirectory() as empty_tmp:
             self.assertFalse(macos_installer_handler.InstallerCreation().install_macOS_installer(Path(empty_tmp) / "Missing.pkg"))
             tight_pkg = Path(empty_tmp) / "InstallAssistant.pkg"
@@ -779,60 +592,10 @@ class GuiLifecycleAndReworkTests(unittest.TestCase):
             ):
                 self.assertFalse(macos_installer_handler.InstallerCreation().install_macOS_installer(tight_pkg))
 
-        # Metallib install_metallib streaming path
-        with tempfile.TemporaryDirectory() as tmp:
-            pkg = Path(tmp) / "MetallibSupportPkg.pkg"
-            pkg.write_bytes(b"pkg")
-            c = constants.Constants()
-            c.payload_path = Path(tmp)
-            ml = metallib_handler.MetalLibraryObject.__new__(metallib_handler.MetalLibraryObject)
-            ml.constants = c
-            ml.success = True
-            ml.metallib_already_installed = False
-            ml.metallib_offline_asset_path = None
-            ml.target_volume = "/"
-            ml.metallib_install_path = Path(metallib_handler.METALLIB_INSTALL_PATH)
-            ml.error_msg = ""
-
-            ml_pcts = []
-            ml_phases = []
-            with mock.patch("opencore_legacy_patcher.support.metallib_handler.subprocess_wrapper.run_as_root_streaming", side_effect=_fake_stream):
-                ok_ml = ml.install_metallib(on_progress=ml_pcts.append, on_phase=ml_phases.append)
-            self.assertTrue(ok_ml)
-            self.assertEqual(ml_pcts, [55.5])
-            self.assertEqual(ml_phases, ["Writing files..."])
-
-    def test_kdk_validate_checksum_streams_hdiutil_progress(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            dmg = Path(tmp) / "KDK.dmg"
-            dmg.write_bytes(b"dmg")
-            c = constants.Constants()
-            c.payload_path = Path(tmp)
-            kdk = kdk_handler.KernelDebugKitObject.__new__(kdk_handler.KernelDebugKitObject)
-            kdk.constants = c
-            kdk.success = True
-            kdk.passive = True
-            kdk.error_msg = ""
-
-            pcts = []
-            msgs = []
-
-            def _fake_verify(path, *, on_progress=None, on_message=None, cancel_event=None):
-                self.assertEqual(Path(path), dmg)
-                on_message("Checksumming KDK...")
-                on_progress(80.0)
-                return 0, "ok", False
-
-            with mock.patch("opencore_legacy_patcher.support.kdk_handler.utilities.hdiutil_verify_with_progress", side_effect=_fake_verify):
-                ok = kdk.validate_kdk_checksum(on_progress=pcts.append, on_message=msgs.append)
-            self.assertTrue(ok)
-            self.assertEqual(pcts, [80.0])
-            self.assertEqual(msgs, ["Checksumming KDK..."])
-
-    def test_generate_installer_creation_script_suppresses_spotlight(self) -> None:
+    def test_generate_installer_creation_script_whole_disk_and_single_partition(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            app_dir = tmp_path / "Install macOS Sequoia.app" / "Contents" / "Resources"
+            app_dir = tmp_path / "Install macOS Tahoe.app" / "Contents" / "Resources"
             app_dir.mkdir(parents=True)
             (app_dir / "createinstallmedia").write_text("#!/bin/sh\n")
 
@@ -849,13 +612,49 @@ class GuiLifecycleAndReworkTests(unittest.TestCase):
             ):
                 ok = macos_installer_handler.InstallerCreation().generate_installer_creation_script(
                     tmp_path,
-                    str(tmp_path / "Install macOS Sequoia.app"),
+                    str(tmp_path / "Install macOS Tahoe.app"),
                     "/dev/disk4",
                 )
             self.assertTrue(ok)
             script = (tmp_path / "Installer.sh").read_text(encoding="utf-8")
+            self.assertIn("diskutil eraseDisk HFS+ OCLP-Installer /dev/disk4", script)
             self.assertIn("mdutil -i off", script)
             self.assertIn(".metadata_never_index", script)
+
+            # Single-partition GPT mode erases only the selected slice
+            with mock.patch(
+                "opencore_legacy_patcher.support.macos_installer_handler.subprocess.run",
+                side_effect=_run_allow_copy,
+            ):
+                ok_part = macos_installer_handler.InstallerCreation().generate_installer_creation_script(
+                    tmp_path,
+                    str(tmp_path / "Install macOS Tahoe.app"),
+                    "/dev/disk4",
+                    target_partition="/dev/disk4s3",
+                )
+            self.assertTrue(ok_part)
+            part_script = (tmp_path / "Installer.sh").read_text(encoding="utf-8")
+            self.assertIn("diskutil eraseVolume JHFS+ OCLP-Installer /dev/disk4s3", part_script)
+            self.assertNotIn("eraseDisk", part_script)
+
+            # Cross-disk partition mismatch is rejected cleanly
+            self.assertFalse(
+                macos_installer_handler.InstallerCreation().generate_installer_creation_script(
+                    tmp_path,
+                    str(tmp_path / "Install macOS Tahoe.app"),
+                    "/dev/disk4",
+                    target_partition="/dev/disk5s3",
+                )
+            )
+
+    def test_windows_bootloader_detection_on_shared_esp(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            mount = Path(tmp)
+            self.assertFalse(install.disk_installation.has_windows_bootloader(mount))
+            boot_dir = mount / "EFI" / "Microsoft" / "Boot"
+            boot_dir.mkdir(parents=True)
+            (boot_dir / "bootmgfw.efi").write_bytes(b"MZ")
+            self.assertTrue(install.disk_installation.has_windows_bootloader(mount))
 
 
 if __name__ == "__main__":
