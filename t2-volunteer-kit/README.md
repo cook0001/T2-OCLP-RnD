@@ -21,6 +21,9 @@ sysctl -n hw.model
 > - **`T2TahoeFixup 1.1.8`**: installing a Safari update (such as Safari 27.2) triggers a next-reboot `BORD: 13` / `ignite() returned 80` kernel panic when grafting the down-level Safari Cryptex (fixed in `1.1.9+`).
 > - **`T2TahoeFixup 1.1.9` and earlier**: macOS OTA updates (e.g., `26.7.3` -> `26.7.4`) abort during `VERIFY_START` with `MSU_ERR_CONTENT_HASHES (21)` (`SHA-256 mismatch for .../source/boot/BuildManifest.plist`) (fixed in `1.2.0+`).
 
+> [!TIP]
+> **Recovering from `AppleKeyStore: sks timeout strike` after an unclean shutdown:** If a forced power-off, freeze, panic, or empty battery leaves the T2 Secure Enclave wedged on the next boot, simply boot **native macOS Recovery** (`Command + R`, without OpenCore) and choose **Apple menu -> Restart** — no `nvram -c` or NVRAM reset (`Option + Command + P + R`) is needed, keeping your Wi-Fi, audio, and boot preferences intact ([BridgePatcher #1096](https://github.com/bridgepatcher/BridgePatcher/issues/1096)). OpenCore's own **Reset NVRAM** and **Shut Down** entries do not clear this wedged state.
+
 ## Direct Downloads
 
 - **Diagnostics App & Recovery Collector (`Mode 1` / `Mode 3`)**: [PatchCraft Diagnostics Releases](https://github.com/cook0001/PatchCraft-Diagnostics/releases/latest) (`PatchCraft-Diagnostics-*.dmg` / `.zip` + standalone `Collect-PatchCraft-Diagnostics.command`)
