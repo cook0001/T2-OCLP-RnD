@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Ruff Python Lint
-        uses: astral-sh/ruff-action@v4
+        uses: astral-sh/ruff-action@v4.1.0
         with:
           args: check opencore_legacy_patcher ci_tooling tests .github/scripts
 
