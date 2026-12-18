@@ -90,6 +90,8 @@ gh attestation verify OpenCore-Patcher.pkg --repo cook0001/T2-OCLP-RnD
 
 Open bug reports and troubleshooting threads on [GitHub Issues](https://github.com/cook0001/T2-OCLP-RnD/issues). Community discussion is also available on the [OpenCore Patcher Paradise Discord](https://discord.gg/rqdPgH8xSN).
 
+Optional support for PatchCraft development and build infrastructure is welcome via [GitHub Sponsors](https://github.com/sponsors/cook0001) or [Ko-fi](https://ko-fi.com/patchcraft).
+
 ## Licenses and Third-Party Notices
 
 This repository is licensed under the [BSD 4-Clause License](./LICENSE.txt) (upstream Copyright (c) 2020-2025 Dhinak G, Mykola Grymalyuk, and individual contributors; fork modifications Copyright (c) 2026 Daniel Cook).
