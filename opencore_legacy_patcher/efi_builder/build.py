@@ -6,6 +6,7 @@ import copy
 import pickle
 import shutil
 import logging
+import struct
 import zipfile
 import plistlib
 
@@ -22,6 +23,16 @@ from . import (
     security,
     misc
 )
+
+
+# Clean-room 32-byte BridgeVersion.bin floor payload (8 x little-endian uint32):
+# header 0x00000101, major 15, minor 16, build 0, followed by 16 zero bytes.
+# On T2 Macs, a fresh BridgeOSBootSessionUUID (forced power-off, battery/AC loss,
+# or SMC reset) leaves SEP SKS (EP 7) gated until Apple UEFI MacBoot (#[MB:C])
+# commits a BridgeVersion.bin next to the launched EFI binary. Using 15.16.0.0
+# stays below every shipping T2 bridgeOS build, so it works across all T2 models
+# and cross-host builds without tripping AppleFailedBootPolicy.
+T2_BRIDGE_VERSION_BIN: bytes = struct.pack("<IIIIIIII", 0x00000101, 15, 16, 0, 0, 0, 0, 0)
 
 
 def rmtree_handler(func, path, exc_info) -> None:
@@ -65,7 +76,10 @@ class BuildOpenCore:
         self.config["Kernel"]["Quirks"]["DisableLinkeditJettison"] = True
 
         self.config["Booter"]["Quirks"]["ProtectSecureBoot"] = True
-        self.config["Booter"]["Quirks"]["ForceBooterSignature"] = True
+        # Do not shim Mac EFI hibernation wake on T2 Macs: LauncherPath=Default
+        # hashes \EFI\OC\OpenCore.efi rather than the 24 KB boot.efi bootstrap
+        # shim, and T2 hibernation wake is disabled below.
+        self.config["Booter"]["Quirks"]["ForceBooterSignature"] = False
         self.config["Kernel"]["Quirks"]["DisableIoMapper"] = False
         self.config["Kernel"]["Quirks"]["DisableIoMapperMapping"] = False
         self.config["Kernel"]["Quirks"]["PanicNoKextDump"] = True
@@ -75,6 +89,12 @@ class BuildOpenCore:
         self.config["PlatformInfo"]["UpdateDataHub"] = False
         self.config["PlatformInfo"]["UpdateNVRAM"] = False
         self.config["UEFI"]["ProtocolOverrides"]["DataHub"] = False
+        # Real Mac EFI manages hibernation itself; with HibernateMode=Auto,
+        # OpenCore's OcActivateHibernateWake synthesizes volatile boot-signature
+        # and boot-image-key from RTC even after SMC HBKP is cleared, pushing
+        # Tahoe boot.efi CheckHibernate into broken dehibernation.
+        self.config["Misc"]["Boot"]["HibernateMode"] = "None"
+        self.config["Misc"]["Boot"]["HibernateSkipsPicker"] = False
 
         # Enable Lilu plugins on macOS Tahoe
         self.config["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"]["boot-args"] += " -lilubetaall"
@@ -86,6 +106,8 @@ class BuildOpenCore:
             misc.BuildMiscellaneous,
         ):
             builder_cls(self.model, self.constants, self.config)
+
+        self._write_t2_bridge_version()
 
         if self.constants.validate is False:
             logging.info("- Adding bootmgfw.efi BlessOverride")
@@ -117,6 +139,25 @@ class BuildOpenCore:
         shutil.copy(self.constants.plist_template, self.constants.oc_folder)
         with Path(self.constants.plist_path).open("rb") as handle:
             self.config = plistlib.load(handle)
+
+    def _write_t2_bridge_version(self) -> None:
+        """
+        Write a deterministic 32-byte 15.16.0.0 BridgeVersion.bin next to every
+        EFI entry binary staged for a T2 target.
+        """
+        release_dir = Path(self.constants.opencore_release_folder)
+        targets = [
+            release_dir / "System" / "Library" / "CoreServices" / "BridgeVersion.bin",
+            release_dir / "EFI" / "OC" / "BridgeVersion.bin",
+        ]
+        # Dual DisplayPort iMacPro1,1 stages diags.efi at ESP root \boot.efi.
+        if (release_dir / "boot.efi").exists():
+            targets.append(release_dir / "BridgeVersion.bin")
+
+        logging.info("- Adding T2 BridgeVersion.bin (15.16.0.0 floor)")
+        for target in targets:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(T2_BRIDGE_VERSION_BIN)
 
     def _set_revision(self) -> None:
         """

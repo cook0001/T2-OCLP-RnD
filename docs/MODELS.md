@@ -16,7 +16,7 @@ sysctl -n hw.model
 > Update your T2 Mac to its latest native macOS release before installing macOS Tahoe so `bridgeOS` firmware is on train `23P` or newer, and set **Startup Security Utility** in macOS Recovery to **No Security** and **Allow booting from external or removable media** before booting OpenCore.
 
 > [!TIP]
-> **Recovering from `AppleKeyStore: sks timeout strike` after an unclean shutdown:** If a T2 Mac powers off uncleanly (forced power-off, freeze, kernel panic, or empty battery), the T2 Secure Enclave can stay wedged on the next boot. Boot **native macOS Recovery** (`Command+R`, without OpenCore) and choose **Apple menu -> Restart** — no `nvram -c` or NVRAM reset (`Option+Command+P+R`) is needed, keeping your Wi-Fi, audio, and boot settings intact ([BridgePatcher #1096](https://github.com/bridgepatcher/BridgePatcher/issues/1096)). OpenCore's own **Reset NVRAM** and **Shut Down** entries do not clear this wedged state.
+> **Cold-boot / forced power-off `AppleKeyStore: sks` recovery:** OpenCore EFIs built with the current version include a clean-room `15.16.0.0` `BridgeVersion.bin` next to OpenCore's EFI loaders (plus `HibernateMode = None` and stale hibernation NVRAM cleanup), allowing Apple UEFI MacBoot (`#[MB:C]`) to unlock T2 SEP keystore (`SKS`, EP 7) automatically after forced power-offs, empty-battery shutdowns, or SMC resets. If you are still booting an **older EFI** built before this fix and hit `AppleKeyStore: sks timeout strike`, boot **native macOS Recovery** (`Command+R`, without OpenCore) and choose **Apple menu -> Restart**, then rebuild and reinstall OpenCore.
 
 ## Supported Tahoe-Dropped Apple T2 Macs
 

@@ -143,9 +143,18 @@ class BuildMiscellaneous:
 
         # Never write read-only 4D1EDE05-...:BridgeOSHardwareModel to NVRAM flash (rejected
         # with Security Violation on T2 UEFI; T2TahoeFixup serves target identity in memory).
-        # Scrub stale legacy 7C436110-... entries (BridgeOSHardwareModel, IAS_ENV_SKIP_ATTESTATION).
+        # Scrub stale legacy keys and any leftover macOS hibernation state so boot.efi
+        # CheckHibernate does not hit #[EB|H:FAIL] -> #[EB|STOP] 0x1C with HibernateMode=None.
         nvram_delete = self.config.setdefault("NVRAM", {}).setdefault("Delete", {})
         apple_delete = nvram_delete.setdefault(apple_nvram_uuid, [])
-        for key in ("boot-args", "BridgeOSHardwareModel", "IAS_ENV_SKIP_ATTESTATION"):
+        for key in (
+            "boot-args",
+            "BridgeOSHardwareModel",
+            "IAS_ENV_SKIP_ATTESTATION",
+            "boot-image",
+            "boot-image-key",
+            "boot-signature",
+            "IOHibernateRTCVariables",
+        ):
             if key not in apple_delete:
                 apple_delete.append(key)

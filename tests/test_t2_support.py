@@ -25,7 +25,7 @@ from opencore_legacy_patcher import constants
 from opencore_legacy_patcher.datasets import example_data, model_array, t2_wifi_data
 from opencore_legacy_patcher.detections import device_probe
 from opencore_legacy_patcher.efi_builder import build, misc, support as build_support
-from opencore_legacy_patcher.support import arguments, defaults, t2_preflight, t2_wifi_firmware, utilities
+from opencore_legacy_patcher.support import arguments, defaults, install, t2_preflight, t2_wifi_firmware, utilities
 from opencore_legacy_patcher.wx_gui import gui_build, gui_settings, gui_support, gui_t2_tools
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -199,7 +199,9 @@ class T2EFIBuilderTests(unittest.TestCase):
                 self.assertEqual(cfg["Misc"]["Security"]["DmgLoading"], "Any")
                 self.assertEqual(cfg["Misc"]["Security"]["ApECID"], 0)
                 self.assertTrue(cfg["Booter"]["Quirks"]["ProtectSecureBoot"])
-                self.assertTrue(cfg["Booter"]["Quirks"]["ForceBooterSignature"])
+                self.assertFalse(cfg["Booter"]["Quirks"]["ForceBooterSignature"])
+                self.assertEqual(cfg["Misc"]["Boot"]["HibernateMode"], "None")
+                self.assertFalse(cfg["Misc"]["Boot"]["HibernateSkipsPicker"])
                 self.assertFalse(cfg["Booter"]["Quirks"]["SignalAppleOS"])
                 self.assertFalse(cfg["Kernel"]["Quirks"]["DisableIoMapper"])
                 self.assertFalse(cfg["Kernel"]["Quirks"]["DisableIoMapperMapping"])
@@ -221,14 +223,25 @@ class T2EFIBuilderTests(unittest.TestCase):
                 enabled_drivers = {d["Path"] for d in cfg["UEFI"]["Drivers"] if d.get("Enabled")}
                 self.assertIn("apfs_aligned.efi", enabled_drivers)
                 release_root = plist_path.parents[2]
+                expected_bv = bytes.fromhex(
+                    "010100000f000000100000000000000000000000000000000000000000000000"
+                )
+                self.assertEqual(build.T2_BRIDGE_VERSION_BIN, expected_bv)
+                self.assertEqual(
+                    (release_root / "System/Library/CoreServices/BridgeVersion.bin").read_bytes(),
+                    expected_bv,
+                )
+                self.assertEqual((release_root / "EFI/OC/BridgeVersion.bin").read_bytes(), expected_bv)
                 if model == "iMacPro1,1":
                     self.assertEqual(cfg["Misc"]["Boot"]["LauncherPath"], "\\boot.efi")
                     self.assertTrue((release_root / "boot.efi").is_file())
+                    self.assertEqual((release_root / "BridgeVersion.bin").read_bytes(), expected_bv)
                     self.assertTrue(
                         (release_root / "System/Library/CoreServices/.diagnostics/Drivers/HardwareDrivers/Product.efi").is_file()
                     )
                 else:
                     self.assertFalse((release_root / "boot.efi").exists())
+                    self.assertFalse((release_root / "BridgeVersion.bin").exists())
 
                 # Kernel Add kexts
                 enabled_kexts = [k["BundlePath"] for k in cfg["Kernel"]["Add"] if k.get("Enabled")]
@@ -283,10 +296,84 @@ class T2EFIBuilderTests(unittest.TestCase):
                 self.assertNotIn("BridgeOSHardwareModel", apple_nvram)
                 self.assertNotIn("IAS_ENV_SKIP_ATTESTATION", apple_nvram)
                 nvram_delete = cfg["NVRAM"]["Delete"].get(APPLE_NVRAM_GUID, [])
-                self.assertIn("BridgeOSHardwareModel", nvram_delete)
-                self.assertIn("IAS_ENV_SKIP_ATTESTATION", nvram_delete)
+                for required_delete_key in (
+                    "BridgeOSHardwareModel",
+                    "IAS_ENV_SKIP_ATTESTATION",
+                    "boot-image",
+                    "boot-image-key",
+                    "boot-signature",
+                    "IOHibernateRTCVariables",
+                ):
+                    self.assertIn(required_delete_key, nvram_delete)
             finally:
                 tmp.cleanup()
+
+    def test_install_to_mounted_efi_handles_bridge_version_paths(self) -> None:
+        expected_bv = build.T2_BRIDGE_VERSION_BIN
+        real_run = subprocess.run
+
+        def run_without_disklabel(cmd, *args, **kwargs):
+            if cmd and Path(cmd[0]).name == "disklabel":
+                return subprocess.CompletedProcess(cmd, 0, stdout=b"", stderr=b"")
+            return real_run(cmd, *args, **kwargs)
+
+        def run_install(model: str, esp: Path, *, boot_efi: bool = False) -> None:
+            with tempfile.TemporaryDirectory(prefix="oclp-t2-inst-build-") as build_tmp:
+                c = constants.Constants()
+                c.validate = True
+                c.current_path = Path(build_tmp)
+                c.custom_model = model
+                c.computer = example_data.MacBookPro.MacBookPro151_Stock
+                defaults.GenerateDefaults(model, False, c, ignore_settings_file=True)
+                c.boot_efi = boot_efi
+                utilities.disable_cls()
+                build.BuildOpenCore(model, c)
+
+                installer = install.disk_installation(c)
+                mount_info = {
+                    "partition": "disk99s1",
+                    "mount_path": esp,
+                    "sd_type": "Test USB",
+                    "ssd_type": True,
+                    "disk_type": "USB",
+                }
+                with mock.patch("opencore_legacy_patcher.support.install.subprocess.run", side_effect=run_without_disklabel), \
+                     mock.patch.object(installer, "unmount_efi", return_value=None):
+                    self.assertTrue(installer.install_to_mounted_efi(mount_info))
+
+        # 1) Standard T2 install (boot_efi=False)
+        with tempfile.TemporaryDirectory(prefix="oclp-t2-esp-std-") as esp_tmp:
+            esp = Path(esp_tmp)
+            run_install("MacBookPro15,1", esp, boot_efi=False)
+            self.assertEqual((esp / "EFI/OC/BridgeVersion.bin").read_bytes(), expected_bv)
+            self.assertEqual((esp / "System/Library/CoreServices/BridgeVersion.bin").read_bytes(), expected_bv)
+            self.assertFalse((esp / "BridgeVersion.bin").exists())
+            self.assertFalse((esp / "EFI/BOOT/BridgeVersion.bin").exists())
+
+        # 2) Standard T2 install with boot_efi=True moves BridgeVersion.bin into EFI/BOOT
+        with tempfile.TemporaryDirectory(prefix="oclp-t2-esp-bootefi-") as esp_tmp:
+            esp = Path(esp_tmp)
+            run_install("MacBookPro15,1", esp, boot_efi=True)
+            self.assertEqual((esp / "EFI/OC/BridgeVersion.bin").read_bytes(), expected_bv)
+            self.assertEqual((esp / "EFI/BOOT/BridgeVersion.bin").read_bytes(), expected_bv)
+            self.assertTrue((esp / "EFI/BOOT/BOOTx64.efi").is_file())
+            self.assertFalse((esp / "System").exists())
+
+        # 3) Dual DisplayPort iMacPro1,1 stages root BridgeVersion.bin; reinstalling a
+        #    non-Dual-DP model over the same ESP removes the stale root BridgeVersion.bin
+        with tempfile.TemporaryDirectory(prefix="oclp-t2-esp-ddp-") as esp_tmp:
+            esp = Path(esp_tmp)
+            run_install("iMacPro1,1", esp, boot_efi=False)
+            self.assertTrue((esp / "boot.efi").is_file())
+            self.assertEqual((esp / "BridgeVersion.bin").read_bytes(), expected_bv)
+            self.assertEqual((esp / "EFI/OC/BridgeVersion.bin").read_bytes(), expected_bv)
+            self.assertEqual((esp / "System/Library/CoreServices/BridgeVersion.bin").read_bytes(), expected_bv)
+
+            run_install("MacBookPro15,1", esp, boot_efi=False)
+            self.assertFalse((esp / "boot.efi").exists())
+            self.assertFalse((esp / "BridgeVersion.bin").exists())
+            self.assertEqual((esp / "EFI/OC/BridgeVersion.bin").read_bytes(), expected_bv)
+            self.assertEqual((esp / "System/Library/CoreServices/BridgeVersion.bin").read_bytes(), expected_bv)
 
     def test_kext_debug_and_windows_gmux_options(self) -> None:
         cfg, plist_path, tmp = _build_efi_for_test("Macmini8,1", custom_model="Macmini8,1", kext_debug=True, dgpu_switch=True)

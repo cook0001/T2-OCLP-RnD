@@ -180,6 +180,10 @@ class disk_installation:
                 logging.info("Removing preexisting boot.efi")
                 subprocess.run(["/bin/rm", mount_path / Path("boot.efi")], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
+            if (mount_path / Path("BridgeVersion.bin")).exists():
+                logging.info("Removing preexisting BridgeVersion.bin")
+                subprocess.run(["/bin/rm", mount_path / Path("BridgeVersion.bin")], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
             logging.info("Copying OpenCore onto EFI partition")
             subprocess.run(["/bin/mkdir", "-p", mount_path / Path("EFI")], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             subprocess.run(["/bin/cp", "-r", self.constants.opencore_release_folder / Path("EFI/OC"), mount_path / Path("EFI/OC")], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -188,12 +192,17 @@ class disk_installation:
             if Path(self.constants.opencore_release_folder / Path("boot.efi")).exists():
                 subprocess.run(["/bin/cp", self.constants.opencore_release_folder / Path("boot.efi"), mount_path / Path("boot.efi")], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
+            if Path(self.constants.opencore_release_folder / Path("BridgeVersion.bin")).exists():
+                subprocess.run(["/bin/cp", self.constants.opencore_release_folder / Path("BridgeVersion.bin"), mount_path / Path("BridgeVersion.bin")], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
             if self.constants.boot_efi is True:
                 logging.info("Converting Bootstrap to BOOTx64.efi")
                 if (mount_path / Path("EFI/BOOT")).exists():
                     subprocess.run(["/bin/rm", "-rf", mount_path / Path("EFI/BOOT")], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 Path(mount_path / Path("EFI/BOOT")).mkdir(parents=True, exist_ok=True)
                 subprocess.run(["/bin/mv", mount_path / Path("System/Library/CoreServices/boot.efi"), mount_path / Path("EFI/BOOT/BOOTx64.efi")], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                if (mount_path / Path("System/Library/CoreServices/BridgeVersion.bin")).exists():
+                    subprocess.run(["/bin/mv", mount_path / Path("System/Library/CoreServices/BridgeVersion.bin"), mount_path / Path("EFI/BOOT/BridgeVersion.bin")], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 subprocess.run(["/bin/rm", "-rf", mount_path / Path("System")], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
             if self._determine_sd_card(sd_type) is True:

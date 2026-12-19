@@ -24,7 +24,7 @@ OpenCore Legacy Patcher T2 is a dedicated fork of [dortania/OpenCore-Legacy-Patc
 * **OpenCore `1.0.9`** with Acidanthera `CR0.WP` write-unprotect fixes (`#673` / `#675`) for `iMacPro1,1` and strict T2 UEFI firmwares, plus `apfs_aligned.efi` for macOS 26 FileVault 2 boot support and `diags.efi` for `iMacPro1,1` 5K Dual DisplayPort chainloading
 * **`T2TahoeFixup 1.2.0`** ([cook0001/T2TahoeFixup](https://github.com/cook0001/T2TahoeFixup), BSD 3-Clause, `MinKernel = 25.0.0`) paired with the `x86legacyap` ARV root-hash `Booter -> Patch`, without `RestrictEvents.kext`
 * **No root patching**: SIP stays enabled (`0x0`), AMFI remains active, and the APFS Signed System Volume stays sealed, keeping FileVault 2, Touch ID, Apple Pay, hardware SEP, and native macOS OTA Software Updates intact
-* **Hardware T2 invariants**: `SecureBootModel = Disabled`, `DmgLoading = Any`, `ApECID = 0`, `DisableIoMapper = False`, `DisableIoMapperMapping = False`, native SMBIOS and DataHub pass-through (`UEFI -> ProtocolOverrides -> DataHub = False`), native Intel/AMD graphics and `AppleGraphicsDevicePolicy`, and clean boot-args (`keepsyms=1 -lilubetaall -no_compat_check`)
+* **Hardware T2 invariants**: `SecureBootModel = Disabled`, `DmgLoading = Any`, `ApECID = 0`, `DisableIoMapper = False`, `DisableIoMapperMapping = False`, `HibernateMode = None`, `ForceBooterSignature = False`, stale hibernation NVRAM cleanup, clean-room 32-byte `15.16.0.0` `BridgeVersion.bin` staged next to OpenCore's EFI loaders for cold-boot / forced power-off / SMC-reset SEP keystore (`SKS`) reliability, native SMBIOS and DataHub pass-through (`UEFI -> ProtocolOverrides -> DataHub = False`), native Intel/AMD graphics and `AppleGraphicsDevicePolicy`, and clean boot-args (`keepsyms=1 -lilubetaall -no_compat_check`)
 * **SSV-safe T2 Wi-Fi (`BCM4355` and `BCM4377b`)**: bundles `T2WLANInjector 1.2.0` + `T2WLANHashstore 1.2.0` (`MinKernel = 25.0.0`) and verifies/stages user-owned local pre-Tahoe donor firmware into `/usr/local/share/firmware/wifi/` without modifying `/System`:
   * `MacBookAir8,1` and `MacBookAir8,2` (`BCM4355`, `C-4355__s-C1`): macOS 12 Monterey and macOS 14 Sonoma verified SHA-256 donor manifests
   * `MacBookAir9,1`, `MacBookPro15,4`, and `MacBookPro16,3` (`BCM4377b`, `C-4377__s-B3`): macOS 15.7.7 (`24G720`) verified SHA-256 donor manifest
@@ -111,6 +111,10 @@ Bundled third-party components (`OpenCorePkg 1.0.9`, `Lilu 1.7.2`, `DebugEnhance
   * Original author of `T2TahoeFixup` (BSD 3-Clause)
 * [Yan Zhaltkevich](https://github.com/yan-zhaltkevich)
   * `T2TahoeFixup` manifest parser, security hardening, and host unit test contributions
+* [borderxngel](https://github.com/borderxngel)
+  * Real-hardware UEFI diagnostic captures and testing on `MacBookPro15,1` (T2) for macOS 26 Tahoe cold-boot, forced power-off, and SMC-reset `BridgeVersion.bin` fixes
+* [Richard-Hanus](https://github.com/Richard-Hanus)
+  * Real-hardware UEFI diagnostic captures and testing on `MacBookPro15,1` (T2) for macOS 26 Tahoe cold-boot SEP keystore (`SKS`) investigation
 
 ### Upstream OpenCore Legacy Patcher Contributors
 
