@@ -113,12 +113,14 @@ jobs:
           security find-identity -v "$KEYCHAIN_PATH"
 
       - name: Build Universal2 App and Packages
+        env:
+          GIT_REF: ${{ github.ref }}
         run: |
           PYTHON_BIN="/Library/Frameworks/Python.framework/Versions/3.11/bin/python3"
-          COMMIT_URL="${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}"
+          COMMIT_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
           COMMIT_DATE="$(git show -s --format=%ci HEAD)"
           BUILD_ARGS=(
-            --git-branch "${{ github.ref }}"
+            --git-branch "${GIT_REF}"
             --git-commit-url "${COMMIT_URL}"
             --git-commit-date "${COMMIT_DATE}"
           )
@@ -198,12 +200,13 @@ jobs:
         if: github.event_name == 'release' && github.event.action == 'published'
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           if [ -z "$ORG_MAC_DEVELOPER_ID_APPLICATION_IDENTITY" ] || [ -z "$ORG_MAC_DEVELOPER_ID_INSTALLER_IDENTITY" ] || [ -z "$ORG_MAC_NOTARIZATION_APPLE_ID" ] || [ -z "$ORG_MAC_NOTARIZATION_PASSWORD" ] || [ -z "$ORG_MAC_NOTARIZATION_TEAM_ID" ]; then
             echo "Skipping GitHub Release upload: Developer ID signing/notarization secrets are not configured; preserving existing release assets."
             exit 0
           fi
-          gh release upload "${{ github.ref_name }}" \
+          gh release upload "${RELEASE_TAG}" \
             release_artifacts/OpenCore-Patcher.app.zip \
             release_artifacts/OpenCore-Patcher.pkg \
             release_artifacts/OpenCore-Patcher-Uninstaller.pkg \

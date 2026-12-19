@@ -1,6 +1,7 @@
 name: Release Notifications
 
 on:
+  # zizmor: ignore[dangerous-triggers] API-only release notification dispatch; never checks out PR code
   workflow_run:
     workflows: ["CI - Build wxPython"]
     types: [completed]
@@ -117,6 +118,7 @@ jobs:
           private-key: ${{ secrets.PATCHCRAFT_SYNC_APP_PRIVATE_KEY }}
           owner: cook0001
           repositories: "t2oclp.patchcraft.dev,patchcraft.dev"
+          permission-contents: write
 
       - name: Dispatch release payload to PatchCraft Site
         if: steps.release.outputs.skip != 'true' && steps.check-app.outputs.configured == 'true'
