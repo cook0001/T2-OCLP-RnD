@@ -1,0 +1,93 @@
+name: T2TahoeFixup Parity Check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'opencore_legacy_patcher/datasets/t2_wifi_data.py'
+      - 'opencore_legacy_patcher/datasets/model_array.py'
+      - 'opencore_legacy_patcher/efi_builder/misc.py'
+      - '.github/scripts/check_t2tahoefixup_parity.py'
+      - '.github/workflows/t2tahoefixup-parity.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'opencore_legacy_patcher/datasets/t2_wifi_data.py'
+      - 'opencore_legacy_patcher/datasets/model_array.py'
+      - 'opencore_legacy_patcher/efi_builder/misc.py'
+      - '.github/scripts/check_t2tahoefixup_parity.py'
+      - '.github/workflows/t2tahoefixup-parity.yml'
+  schedule:
+    - cron: '0 14 * * 1'
+  workflow_dispatch:
+    inputs:
+      sync_issue:
+        description: 'Open, update, or close the deduplicated drift issue'
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: t2tahoefixup-parity-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Verify T2TahoeFixup Parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout T2-OCLP-RnD
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: oclp
+          persist-credentials: false
+
+      - name: Checkout T2TahoeFixup
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: cook0001/T2TahoeFixup
+          path: fixup
+          persist-credentials: false
+
+      - name: Run parity verification
+        run: python3 -I oclp/.github/scripts/check_t2tahoefixup_parity.py --oclp-root oclp --fixup-root fixup
+
+  sync-issue:
+    name: Sync Parity Drift Issue
+    needs: [check]
+    if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.sync_issue == true))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout T2-OCLP-RnD
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: oclp
+          persist-credentials: false
+
+      - name: Checkout T2TahoeFixup
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: cook0001/T2TahoeFixup
+          path: fixup
+          persist-credentials: false
+
+      - name: Sync deduplicated tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_REPO: ${{ github.repository }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 -I oclp/.github/scripts/check_t2tahoefixup_parity.py \
+            --oclp-root oclp \
+            --fixup-root fixup \
+            --sync-issue
