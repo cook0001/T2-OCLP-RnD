@@ -77,11 +77,13 @@ class GitHubWorkflowsTests(unittest.TestCase):
             jobs = wf.get("jobs", {})
             self.assertTrue(jobs, msg=f"{wf_path.name} has no jobs")
             for job_id, job in jobs.items():
-                self.assertIn(
-                    "timeout-minutes",
-                    job,
-                    msg=f"{wf_path.name}:{job_id} missing timeout-minutes",
-                )
+                if "uses" not in job:
+                    # Reusable workflow caller jobs cannot declare timeout-minutes.
+                    self.assertIn(
+                        "timeout-minutes",
+                        job,
+                        msg=f"{wf_path.name}:{job_id} missing timeout-minutes",
+                    )
                 for idx, step in enumerate(job.get("steps", [])):
                     run_cmd = step.get("run")
                     if not isinstance(run_cmd, str):
