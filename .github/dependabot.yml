@@ -9,6 +9,9 @@ updates:
       time: "06:00"
       timezone: "America/Chicago"
     open-pull-requests-limit: 10
+    ignore:
+      # wxPython 4.2.2 is the final release shipping macOS universal2 wheels on PyPI
+      - dependency-name: "wxpython"
     groups:
       minor-and-patch:
         patterns:
