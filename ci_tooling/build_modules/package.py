@@ -69,7 +69,7 @@ class GeneratePackage:
             "## Third-Party Software Notices\n\n"
             "This distribution bundles third-party open-source and binary components under their respective licenses, "
             "including OpenCorePkg 1.0.9 (BSD 3-Clause), Lilu 1.7.2 (BSD 3-Clause), DebugEnhancer 1.1.1 (BSD 3-Clause), "
-            "T2TahoeFixup 1.2.1 (BSD 3-Clause), T2WLANInjector & T2WLANHashstore 1.2.1 (BSD 3-Clause), "
+            "T2TahoeFixup 1.2.0 (BSD 3-Clause), T2WLANInjector & T2WLANHashstore 1.2.0 (BSD 3-Clause), "
             "OpenSSL 3.1.3 (Apache-2.0), GNU Binutils 2.41 strings (GNU GPL v3.0-or-later), "
             "wxPython / wxWidgets (wxWindows Library Licence 3.1), and additional Python dependencies.\n\n"
             "Full verbatim third-party license texts are installed at "

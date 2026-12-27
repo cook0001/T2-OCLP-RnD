@@ -1,5 +1,9 @@
 # OpenCore Legacy Patcher changelog
 
+## 3.0.0-t2-beta.7 (OpenCore Legacy Patcher T2)
+- Revert bundled `T2TahoeFixup`, `T2WLANInjector`, and `T2WLANHashstore` from `1.2.1` back to `1.2.0` as an immediate stopgap to prevent `initproc failed to start` boot panics on OTA-updated `MacBookPro15,1`, `MacBookPro15,3`, `iMacPro1,1`, and `Macmini8,1` volumes that only have `apticket.j214kap.im4m` in Preboot, pending hardware verification of `T2TahoeFixup 1.2.2` across at least 5 distinct dropped T2 models
+- Sync third-party notices, credits, docs, and unit tests for `T2TahoeFixup 1.2.0` / `T2WLANInjector 1.2.0` / `T2WLANHashstore 1.2.0`
+
 ## 3.0.0-t2-beta.6 (OpenCore Legacy Patcher T2)
 - Upgrade bundled `T2TahoeFixup`, `T2WLANInjector`, and `T2WLANHashstore` from `1.2.0` to `1.2.1`:
   - Match each dropped T2 Mac to its nearest Tahoe-supported target profile (`hw.model`, `hw.target`, `hw.product`, `ApBoardID`, `HardwareModel`, `BridgeOSHardwareModel`) instead of a single global target
