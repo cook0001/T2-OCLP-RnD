@@ -38,9 +38,9 @@ class Constants:
 
         ## T2TahoeFixup / T2WLAN
         ## https://github.com/cook0001/T2TahoeFixup
-        self.t2tahoefixup_version:     str = "1.2.1"
-        self.t2wlan_injector_version:  str = "1.2.1"
-        self.t2wlan_hashstore_version: str = "1.2.1"
+        self.t2tahoefixup_version:     str = "1.2.0"
+        self.t2wlan_injector_version:  str = "1.2.0"
+        self.t2wlan_hashstore_version: str = "1.2.0"
 
         # Resource paths
         self.current_path:  Path = Path(__file__).parent.parent.resolve()
