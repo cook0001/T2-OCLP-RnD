@@ -1015,11 +1015,11 @@ class PackagingAndComplianceTests(unittest.TestCase):
         notices = (REPO_ROOT / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
         for token in (
             "OpenCorePkg 1.0.9",
-            "T2TahoeFixup 1.2.0",
+            "T2TahoeFixup 1.2.1",
             "Matteo Iaccarino",
             "Yan Zhaltkevich",
-            "T2WLANInjector 1.2.0",
-            "T2WLANHashstore 1.2.0",
+            "T2WLANInjector 1.2.1",
+            "T2WLANHashstore 1.2.1",
             "Lilu 1.7.2",
             "DebugEnhancer 1.1.1",
             "OpenSSL 3.1.3",
@@ -1036,7 +1036,7 @@ class PackagingAndComplianceTests(unittest.TestCase):
             self.assertNotIn(removed_component, notices)
 
         docs_lic = (REPO_ROOT / "docs/LICENSE.md").read_text(encoding="utf-8")
-        for token in ("THIRD-PARTY-NOTICES.txt", "T2TahoeFixup 1.2.0", "T2WLANInjector 1.2.0", "OpenCorePkg 1.0.9", "OpenSSL 3.1.3"):
+        for token in ("THIRD-PARTY-NOTICES.txt", "T2TahoeFixup 1.2.1", "T2WLANInjector 1.2.1", "OpenCorePkg 1.0.9", "OpenSSL 3.1.3"):
             self.assertIn(token, docs_lic)
         for removed_component in ("BlueToolFixup", "NVMeFix", "SimpleMSR"):
             self.assertNotIn(removed_component, docs_lic)

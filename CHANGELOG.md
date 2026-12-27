@@ -1,5 +1,12 @@
 # OpenCore Legacy Patcher changelog
 
+## 3.0.0-t2-beta.6 (OpenCore Legacy Patcher T2)
+- Upgrade bundled `T2TahoeFixup`, `T2WLANInjector`, and `T2WLANHashstore` from `1.2.0` to `1.2.1`:
+  - Match each dropped T2 Mac to its nearest Tahoe-supported target profile (`hw.model`, `hw.target`, `hw.product`, `ApBoardID`, `HardwareModel`, `BridgeOSHardwareModel`) instead of a single global target
+  - Preserve native `IODeviceTree` / `IOService` `bridge-model` properties by default (gating global `bridge-model` spoofing behind opt-in `-t2spoofbridge`)
+  - Add `betaenrollment` daemon allowlisting, 32-character `proc_selfname` matching, read-only `IOResources` runtime status for baseline verification, opt-in `-t2acmfallback` SEP power-management guard, and sysctl/VFS hot-path trimming
+- Sync third-party notices, credits, docs, and unit tests for `T2TahoeFixup 1.2.1` / `T2WLANInjector 1.2.1` / `T2WLANHashstore 1.2.1`
+
 ## 3.0.0-t2-beta.5 (OpenCore Legacy Patcher T2)
 - Fix T2 cold-boot, forced power-off, battery-drain, and SMC-reset `AppleKeyStore: sks request timeout` panics by generating a clean-room 32-byte `15.16.0.0` `BridgeVersion.bin` (`struct.pack("<IIIIIIII", 0x00000101, 15, 16, 0, 0, 0, 0, 0)`) and staging it next to OpenCore's EFI loaders (`System/Library/CoreServices/BridgeVersion.bin`, `EFI/OC/BridgeVersion.bin`, `EFI/BOOT/BridgeVersion.bin` when `boot_efi` is enabled, and ESP root `BridgeVersion.bin` alongside `diags.efi` `boot.efi` on `iMacPro1,1`) so Apple UEFI MacBoot (`#[MB:C]`) brings T2 SEP keystore (`SKS`, EP 7) online on a fresh `BridgeOSBootSessionUUID` (hardware diagnostic captures and verification by [borderxngel](https://github.com/borderxngel) and [Richard-Hanus](https://github.com/Richard-Hanus))
 - Disable OpenCore hibernation wake on T2 builds (`HibernateMode = None`, `HibernateSkipsPicker = False`, `ForceBooterSignature = False`) and scrub stale macOS hibernation NVRAM keys (`boot-image`, `boot-image-key`, `boot-signature`, `IOHibernateRTCVariables`) via `NVRAM -> Delete` so Tahoe `boot.efi` does not enter broken dehibernation after power loss

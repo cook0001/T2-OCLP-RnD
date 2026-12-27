@@ -24,16 +24,16 @@ All 10 models keep SIP enabled (`0x0`), AMFI active, and the APFS Signed System 
 
 | Model Name | Identifier | Wi-Fi on Tahoe | Status & Notes |
 | :--- | :--- | :--- | :--- |
-| iMac Pro (2017) | `iMacPro1,1` | Native `BCM4364B2` | **Hardware-verified** (5K Radeon Pro Vega 56 Metal 3, 10GbE, FileVault, sealed SSV); `T2TahoeFixup 1.2.0` + `x86legacyap` ARV patch + `diags.efi` + OpenCore `1.0.9` CR0.WP fix |
-| MacBook Air (Retina, 13-inch, 2018) | `MacBookAir8,1` | SSV-safe `BCM4355` | **Hardware-verified desktop boot**; `T2TahoeFixup 1.2.0` + `T2WLANInjector` + `T2WLANHashstore` (`C-4355__s-C1`, Monterey & Sonoma donor manifests) |
-| MacBook Air (Retina, 13-inch, 2019) | `MacBookAir8,2` | SSV-safe `BCM4355` | **Hardware-verified** (internal SSD + EFI, Wi-Fi, BT coex, sleep/wake); `T2TahoeFixup 1.2.0` + `T2WLANInjector` + `T2WLANHashstore` (`C-4355__s-C1`) |
-| MacBook Air (Retina, 13-inch, 2020) | `MacBookAir9,1` | SSV-safe `BCM4377b` | **Hardware-verified** (desktop boot & `BCM4377b` Wi-Fi); `T2TahoeFixup 1.2.0` + `T2WLANInjector` + `T2WLANHashstore` (`C-4377__s-B3`, Sequoia 15.7.7 `24G720` donor manifest) |
-| MacBook Pro (15-inch, 2018/2019, Polaris) | `MacBookPro15,1` | Native `BCM4364` | **Hardware-verified** (internal SSD, dual-GPU Metal, Touch ID, FileVault); `T2TahoeFixup 1.2.0` |
-| MacBook Pro (13-inch, 2018/2019, 4 Thunderbolt 3 ports) | `MacBookPro15,2` | Native `BCM4364` | **Hardware-verified** (separate APFS volume, native Iris Plus 655); `T2TahoeFixup 1.2.0` |
-| MacBook Pro (15-inch, 2018/2019, Vega) | `MacBookPro15,3` | Native `BCM4364` | Untested on Tahoe (`T2TahoeFixup 1.2.0`; Vega 16/20 awaiting hardware report) |
-| MacBook Pro (13-inch, 2019, 2 Thunderbolt 3 ports) | `MacBookPro15,4` | SSV-safe `BCM4377b` | **Hardware-verified** (`BCM4377b` Wi-Fi + BT); `T2TahoeFixup 1.2.0` + `T2WLANInjector` + `T2WLANHashstore` (`C-4377__s-B3`) |
-| MacBook Pro (13-inch, 2020, 2 Thunderbolt 3 ports) | `MacBookPro16,3` | SSV-safe `BCM4377b` | **Hardware-verified desktop boot** (`BCM4377b` Wi-Fi staging shipped, awaiting `16,3` Wi-Fi report); `T2TahoeFixup 1.2.0` + `T2WLANInjector` + `T2WLANHashstore` (`C-4377__s-B3`) |
-| Mac mini (2018) | `Macmini8,1` | Native `BCM4364` | **Hardware-verified** (internal SSD + EFI, UHD 630, sleep/wake); `T2TahoeFixup 1.2.0` |
+| iMac Pro (2017) | `iMacPro1,1` | Native `BCM4364B2` | **Hardware-verified** (5K Radeon Pro Vega 56 Metal 3, 10GbE, FileVault, sealed SSV); `T2TahoeFixup 1.2.1` + `x86legacyap` ARV patch + `diags.efi` + OpenCore `1.0.9` CR0.WP fix |
+| MacBook Air (Retina, 13-inch, 2018) | `MacBookAir8,1` | SSV-safe `BCM4355` | **Hardware-verified desktop boot**; `T2TahoeFixup 1.2.1` + `T2WLANInjector` + `T2WLANHashstore` (`C-4355__s-C1`, Monterey & Sonoma donor manifests) |
+| MacBook Air (Retina, 13-inch, 2019) | `MacBookAir8,2` | SSV-safe `BCM4355` | **Hardware-verified** (internal SSD + EFI, Wi-Fi, BT coex, sleep/wake); `T2TahoeFixup 1.2.1` + `T2WLANInjector` + `T2WLANHashstore` (`C-4355__s-C1`) |
+| MacBook Air (Retina, 13-inch, 2020) | `MacBookAir9,1` | SSV-safe `BCM4377b` | **Hardware-verified** (desktop boot & `BCM4377b` Wi-Fi); `T2TahoeFixup 1.2.1` + `T2WLANInjector` + `T2WLANHashstore` (`C-4377__s-B3`, Sequoia 15.7.7 `24G720` donor manifest) |
+| MacBook Pro (15-inch, 2018/2019, Polaris) | `MacBookPro15,1` | Native `BCM4364` | **Hardware-verified** (internal SSD, dual-GPU Metal, Touch ID, FileVault); `T2TahoeFixup 1.2.1` |
+| MacBook Pro (13-inch, 2018/2019, 4 Thunderbolt 3 ports) | `MacBookPro15,2` | Native `BCM4364` | **Hardware-verified** (separate APFS volume, native Iris Plus 655); `T2TahoeFixup 1.2.1` |
+| MacBook Pro (15-inch, 2018/2019, Vega) | `MacBookPro15,3` | Native `BCM4364` | Untested on Tahoe (`T2TahoeFixup 1.2.1`; Vega 16/20 awaiting hardware report) |
+| MacBook Pro (13-inch, 2019, 2 Thunderbolt 3 ports) | `MacBookPro15,4` | SSV-safe `BCM4377b` | **Hardware-verified** (`BCM4377b` Wi-Fi + BT); `T2TahoeFixup 1.2.1` + `T2WLANInjector` + `T2WLANHashstore` (`C-4377__s-B3`) |
+| MacBook Pro (13-inch, 2020, 2 Thunderbolt 3 ports) | `MacBookPro16,3` | SSV-safe `BCM4377b` | **Hardware-verified desktop boot** (`BCM4377b` Wi-Fi staging shipped, awaiting `16,3` Wi-Fi report); `T2TahoeFixup 1.2.1` + `T2WLANInjector` + `T2WLANHashstore` (`C-4377__s-B3`) |
+| Mac mini (2018) | `Macmini8,1` | Native `BCM4364` | **Hardware-verified** (internal SSD + EFI, UHD 630, sleep/wake); `T2TahoeFixup 1.2.1` |
 
 ## Unsupported Targets (Blocked)
 
