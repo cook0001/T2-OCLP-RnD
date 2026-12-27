@@ -34,7 +34,7 @@ def _load_yaml(path: Path) -> dict:
         return data
     except ImportError:
         proc = subprocess.run(
-            ["ruby", "-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(File.read(ARGV[0])))", str(path)],
+            ["ruby", "-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(File.read(ARGV[0]), aliases: true))", str(path)],
             capture_output=True,
             text=True,
             check=True,
@@ -119,7 +119,10 @@ class GitHubWorkflowsTests(unittest.TestCase):
         self.assertNotIn("paths-ignore", triggers["pull_request"])
 
         jobs = wf["jobs"]
-        self.assertEqual(set(jobs.keys()), {"lint", "unit-tests", "build"})
+        self.assertEqual(set(jobs.keys()), {"lint", "unit-tests", "build-arm64", "build-intel", "build"})
+        self.assertEqual(jobs["build-arm64"]["runs-on"], "macos-15")
+        self.assertEqual(jobs["build-intel"]["runs-on"], "macos-15-intel")
+        self.assertEqual(jobs["build"]["runs-on"], "ubuntu-latest")
         lint_text = (WORKFLOWS_DIR / "validate-external.yml").read_text(encoding="utf-8")
         self.assertIn("ruff-action", lint_text)
         self.assertIn("actionlint", lint_text)
@@ -137,9 +140,11 @@ class GitHubWorkflowsTests(unittest.TestCase):
         self.assertNotIn("paths-ignore", triggers["pull_request"])
 
         jobs = wf["jobs"]
-        self.assertEqual(set(jobs.keys()), {"codeql", "pip-audit"})
+        self.assertEqual(set(jobs.keys()), {"codeql", "pip-audit-arm64", "pip-audit-intel", "pip-audit"})
         self.assertEqual(jobs["codeql"]["strategy"]["matrix"]["language"], ["python", "actions"])
-        self.assertEqual(jobs["pip-audit"]["runs-on"], "macos-latest")
+        self.assertEqual(jobs["pip-audit-arm64"]["runs-on"], "macos-15")
+        self.assertEqual(jobs["pip-audit-intel"]["runs-on"], "macos-15-intel")
+        self.assertEqual(jobs["pip-audit"]["runs-on"], "ubuntu-latest")
         sec_text = (WORKFLOWS_DIR / "security.yml").read_text(encoding="utf-8")
         self.assertIn("github/codeql-action/init@v4", sec_text)
         self.assertIn("github/codeql-action/analyze@v4", sec_text)
