@@ -87,11 +87,15 @@ jobs:
       - name: Compile-check source, tooling, and tests
         run: python3 -m compileall -q opencore_legacy_patcher ci_tooling tests OpenCore-Patcher-GUI.command Build-Project.command
 
-  build:
-    name: Validate (macOS)
-    runs-on: macos-latest
+  build-arm64:
+    name: Validate (macOS arm64)
+    runs-on: macos-15
     timeout-minutes: 25
-    steps:
+    continue-on-error: true
+    outputs: &validate-outputs
+      ran: ${{ steps.ran.outputs.ran }}
+      passed: ${{ steps.passed.outputs.passed }}
+    steps: &validate-steps
       - uses: actions/checkout@v7
 
       - name: Install Python
@@ -133,3 +137,35 @@ jobs:
           print(f"payloads.dmg OK ({dmg.stat().st_size / (1024 * 1024):.2f} MB)")
           dmg.unlink()
           PY
+
+      - name: Mark as passed
+        id: passed
+        run: echo "passed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Mark as run
+        id: ran
+        if: always()
+        run: echo "ran=true" >> "$GITHUB_OUTPUT"
+
+  build-intel:
+    name: Validate (macOS Intel fallback)
+    needs: build-arm64
+    if: "!cancelled() && needs.build-arm64.result != 'skipped' && needs.build-arm64.outputs.ran != 'true'"
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    outputs: *validate-outputs
+    steps: *validate-steps
+
+  build:
+    name: Validate (macOS)
+    needs: [build-arm64, build-intel]
+    if: "!cancelled() && needs.build-arm64.result != 'skipped'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verify macOS validation passed
+        if: needs.build-arm64.outputs.passed != 'true' && needs.build-intel.outputs.passed != 'true'
+        run: |
+          echo "::error::macOS validation failed or could not acquire a hosted runner"
+          exit 1

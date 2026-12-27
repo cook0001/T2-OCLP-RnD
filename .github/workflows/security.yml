@@ -50,17 +50,22 @@ jobs:
         with:
           category: "/language:${{ matrix.language }}"
 
-  pip-audit:
-    name: Dependency Audit (pip-audit)
-    runs-on: macos-latest
+  pip-audit-arm64:
+    name: Dependency Audit (pip-audit arm64)
+    runs-on: macos-15
     timeout-minutes: 15
-    permissions:
+    continue-on-error: true
+    permissions: &pip-audit-permissions
       contents: read
-    steps:
+    outputs: &pip-audit-outputs
+      ran: ${{ steps.ran.outputs.ran }}
+      passed: ${{ steps.passed.outputs.passed }}
+    steps: &pip-audit-steps
       - name: Checkout repository
         uses: actions/checkout@v7
 
       - name: Set up Python
+        # zizmor: ignore[cache-poisoning] read-only dependency audit workflow; publishes no release artifacts
         uses: actions/setup-python@v7
         with:
           python-version: '3.11'
@@ -82,3 +87,36 @@ jobs:
             --disable-pip \
             --strict \
             --desc on
+
+      - name: Mark as passed
+        id: passed
+        run: echo "passed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Mark as run
+        id: ran
+        if: always()
+        run: echo "ran=true" >> "$GITHUB_OUTPUT"
+
+  pip-audit-intel:
+    name: Dependency Audit (pip-audit Intel fallback)
+    needs: pip-audit-arm64
+    if: "!cancelled() && needs.pip-audit-arm64.result != 'skipped' && needs.pip-audit-arm64.outputs.ran != 'true'"
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    permissions: *pip-audit-permissions
+    outputs: *pip-audit-outputs
+    steps: *pip-audit-steps
+
+  pip-audit:
+    name: Dependency Audit (pip-audit)
+    needs: [pip-audit-arm64, pip-audit-intel]
+    if: "!cancelled() && needs.pip-audit-arm64.result != 'skipped'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verify macOS pip-audit passed
+        if: needs.pip-audit-arm64.outputs.passed != 'true' && needs.pip-audit-intel.outputs.passed != 'true'
+        run: |
+          echo "::error::macOS pip-audit failed or could not acquire a hosted runner"
+          exit 1
