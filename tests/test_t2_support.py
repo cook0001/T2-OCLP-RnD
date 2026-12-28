@@ -996,15 +996,15 @@ class T2PreflightAndGUITests(unittest.TestCase):
 
 
 class PackagingAndComplianceTests(unittest.TestCase):
-    def test_release_workflow_targets_main_and_omits_ocpbp_and_volunteer_kit(self) -> None:
-        wf = (REPO_ROOT / ".github/workflows/build-app-wxpython.yml").read_text(encoding="utf-8")
+    def test_validation_workflow_targets_main_and_builds_stay_local(self) -> None:
+        self.assertFalse((REPO_ROOT / ".github/workflows/build-app-wxpython.yml").exists())
+        wf = (REPO_ROOT / ".github/workflows/validate-external.yml").read_text(encoding="utf-8")
         self.assertIn("- main", wf)
         self.assertNotIn("rd/2018-mac-support", wf)
         self.assertNotIn("t2-volunteer-kit", wf)
         self.assertNotIn("AutoPkg-Assets", wf)
         self.assertNotIn("OCPBP", wf)
-        self.assertNotIn("Universal-Binaries", wf)
-        self.assertIn("Skipping GitHub Release upload: Developer ID signing/notarization secrets are not configured", wf)
+        self.assertNotIn("release:", wf)
 
     def test_licenses_notices_and_packaging_match_t2_only_components(self) -> None:
         root_lic = (REPO_ROOT / "LICENSE.txt").read_text(encoding="utf-8")

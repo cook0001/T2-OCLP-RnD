@@ -152,13 +152,13 @@ class GitHubWorkflowsTests(unittest.TestCase):
         self.assertIn("--no-deps", sec_text)
         self.assertIn("--disable-pip", sec_text)
 
-    def test_release_notifications_chain_after_build_and_support_discord(self) -> None:
+    def test_release_notifications_trigger_on_published_release_and_support_discord(self) -> None:
         wf = _load_yaml(WORKFLOWS_DIR / "notify-patchcraft-site.yml")
         self.assertEqual(wf["name"], "Release Notifications")
         triggers = _workflow_on_block(wf)
-        self.assertIn("workflow_run", triggers)
-        self.assertEqual(triggers["workflow_run"]["workflows"], ["CI - Build wxPython"])
-        self.assertNotIn("release", triggers)
+        self.assertIn("release", triggers)
+        self.assertEqual(triggers["release"]["types"], ["published"])
+        self.assertNotIn("workflow_run", triggers)
         self.assertIn("workflow_dispatch", triggers)
 
         raw = (WORKFLOWS_DIR / "notify-patchcraft-site.yml").read_text(encoding="utf-8")
@@ -168,16 +168,18 @@ class GitHubWorkflowsTests(unittest.TestCase):
         self.assertIn("DISCORD_CI_WEBHOOK_URL", raw)
 
     def test_ci_failure_notifier_monitors_main_tracks_issue_and_discord(self) -> None:
+        self.assertFalse((WORKFLOWS_DIR / "build-app-wxpython.yml").exists())
         wf = _load_yaml(WORKFLOWS_DIR / "ci-notifier.yml")
         self.assertEqual(wf["name"], "CI - Failure Notifier")
         triggers = _workflow_on_block(wf)
         self.assertEqual(
             set(triggers["workflow_run"]["workflows"]),
-            {"CI - Validation", "CI - Build wxPython", "CI - Security"},
+            {"CI - Validation", "CI - Security"},
         )
         raw = (WORKFLOWS_DIR / "ci-notifier.yml").read_text(encoding="utf-8")
         self.assertIn("head_branch == 'main'", raw)
         self.assertNotIn("event == 'pull_request'", raw)
+        self.assertNotIn("build-app-wxpython.yml", raw)
         self.assertIn("<!-- oclp-t2-ci-failure-tracker -->", raw)
         self.assertIn("ci-failure", raw)
         self.assertIn("DISCORD_CI_WEBHOOK_URL", raw)
@@ -188,7 +190,7 @@ class GitHubWorkflowsTests(unittest.TestCase):
         triggers = _workflow_on_block(wf)
         self.assertEqual(
             set(triggers["workflow_run"]["workflows"]),
-            {"CI - Validation", "CI - Build wxPython", "CI - Security"},
+            {"CI - Validation", "CI - Security"},
         )
 
         dep = _load_yaml(GITHUB_DIR / "dependabot.yml")

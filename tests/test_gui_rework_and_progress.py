@@ -368,11 +368,6 @@ class PayloadRouterAndStagingTests(unittest.TestCase):
 
 
 class GuiLifecycleAndInstallerTests(unittest.TestCase):
-    def test_ci_workflow_retention_days_is_30(self) -> None:
-        yml = (REPO_ROOT / ".github/workflows/build-app-wxpython.yml").read_text(encoding="utf-8")
-        self.assertNotIn("retention-days: 3\n", yml)
-        self.assertGreaterEqual(yml.count("retention-days: 30"), 2)
-
     def test_thread_handler_ignores_closed_or_deleted_text_ctrl(self) -> None:
         class _DeadTextCtrl:
             def __init__(self, deleted: bool = False, raise_err: bool = False) -> None:
