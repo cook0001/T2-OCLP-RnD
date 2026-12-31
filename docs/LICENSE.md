@@ -11,8 +11,8 @@ Full verbatim third-party license texts and copyright notices for all bundled co
 ### BSD 3-Clause
 
 * [OpenCorePkg 1.0.9](https://github.com/acidanthera/OpenCorePkg/blob/master/LICENSE.txt) (`OpenCore.efi`, `OpenRuntime.efi`, `OpenCanopy.efi`, `OpenLinuxBoot.efi`, `ResetNvramEntry.efi`, `ocvalidate`, `disklabel`, `RsaTool`, `create_vault.sh`, `sign.command`)
-* [T2TahoeFixup 1.2.0](https://github.com/cook0001/T2TahoeFixup/blob/main/LICENSE) (Daniel Cook, Matteo Iaccarino, Yan Zhaltkevich, and T2TahoeFixup contributors)
-* [T2WLANInjector 1.2.0 & T2WLANHashstore 1.2.0](https://github.com/cook0001/T2TahoeFixup/blob/main/wifi/LICENSE) (Daniel Cook)
+* [T2TahoeFixup 1.2.1](https://github.com/cook0001/T2TahoeFixup/blob/main/LICENSE) (Daniel Cook, Matteo Iaccarino, Yan Zhaltkevich, and T2TahoeFixup contributors)
+* [T2WLANInjector 1.2.1 & T2WLANHashstore 1.2.1](https://github.com/cook0001/T2TahoeFixup/blob/main/wifi/LICENSE) (Daniel Cook)
 * [Lilu 1.7.2](https://github.com/acidanthera/Lilu/blob/master/LICENSE.txt)
 * [DebugEnhancer 1.1.1](https://github.com/acidanthera/DebugEnhancer/blob/master/LICENSE.txt)
 * [py_sip_xnu](https://github.com/khronokernel/py_sip_xnu), [macOS-Pkg-Builder](https://github.com/ripeda/macOS-Pkg-Builder), [mac-signing-buddy](https://github.com/ripeda/mac-signing-buddy), [idna](https://github.com/kjd/idna)
