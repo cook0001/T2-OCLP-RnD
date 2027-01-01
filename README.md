@@ -15,17 +15,17 @@ OpenCore Legacy Patcher T2 is a dedicated fork of [dortania/OpenCore-Legacy-Patc
 * Privacy and licenses: [PRIVACY.md](./PRIVACY.md), [LICENSE.txt](./LICENSE.txt), [docs/LICENSE.md](./docs/LICENSE.md), [THIRD-PARTY-NOTICES.txt](./THIRD-PARTY-NOTICES.txt)
 
 > [!WARNING]
-> **Update Notice (`T2TahoeFixup 1.1.8` / `1.1.9`):** Always use a release bundling **`T2TahoeFixup 1.2.0` or newer** and rebuild/reinstall OpenCore before installing Safari or macOS Software Updates.
+> **Update Notice (`T2TahoeFixup 1.1.8` / `1.1.9`):** Always use a release bundling **`T2TahoeFixup 1.2.1` or newer** and rebuild/reinstall OpenCore before installing Safari or macOS Software Updates.
 > - `T2TahoeFixup 1.1.8`: installing a Safari update (such as Safari 27.2) triggers a next-reboot `BORD: 13` / `ignite() returned 80` kernel panic when grafting the down-level Safari Cryptex (fixed in `1.1.9+`).
 > - `T2TahoeFixup 1.1.9` and earlier: macOS OTA updates (such as `26.7.3` -> `26.7.4`) abort during `VERIFY_START` with `MSU_ERR_CONTENT_HASHES (21)` because the hash-verified OTA source manifest was patched in place (fixed in `1.2.0+`).
 
 ## Architecture and Capabilities
 
 * **OpenCore `1.0.9`** with Acidanthera `CR0.WP` write-unprotect fixes (`#673` / `#675`) for `iMacPro1,1` and strict T2 UEFI firmwares, plus `apfs_aligned.efi` for macOS 26 FileVault 2 boot support and `diags.efi` for `iMacPro1,1` 5K Dual DisplayPort chainloading
-* **`T2TahoeFixup 1.2.0`** ([cook0001/T2TahoeFixup](https://github.com/cook0001/T2TahoeFixup), BSD 3-Clause, `MinKernel = 25.0.0`) paired with the `x86legacyap` ARV root-hash `Booter -> Patch`, without `RestrictEvents.kext`
+* **`T2TahoeFixup 1.2.1`** ([cook0001/T2TahoeFixup](https://github.com/cook0001/T2TahoeFixup), BSD 3-Clause, `MinKernel = 25.0.0`) paired with the `x86legacyap` ARV root-hash `Booter -> Patch`, without `RestrictEvents.kext`
 * **No root patching**: SIP stays enabled (`0x0`), AMFI remains active, and the APFS Signed System Volume stays sealed, keeping FileVault 2, Touch ID, Apple Pay, hardware SEP, and native macOS OTA Software Updates intact
 * **Hardware T2 invariants**: `SecureBootModel = Disabled`, `DmgLoading = Any`, `ApECID = 0`, `DisableIoMapper = False`, `DisableIoMapperMapping = False`, `HibernateMode = None`, `ForceBooterSignature = False`, stale hibernation NVRAM cleanup, clean-room 32-byte `15.16.0.0` `BridgeVersion.bin` staged next to OpenCore's EFI loaders for cold-boot / forced power-off / SMC-reset SEP keystore (`SKS`) reliability, native SMBIOS and DataHub pass-through (`UEFI -> ProtocolOverrides -> DataHub = False`), native Intel/AMD graphics and `AppleGraphicsDevicePolicy`, and clean boot-args (`keepsyms=1 -lilubetaall -no_compat_check`)
-* **SSV-safe T2 Wi-Fi (`BCM4355` and `BCM4377b`)**: bundles `T2WLANInjector 1.2.0` + `T2WLANHashstore 1.2.0` (`MinKernel = 25.0.0`) and verifies/stages user-owned local pre-Tahoe donor firmware into `/usr/local/share/firmware/wifi/` without modifying `/System`:
+* **SSV-safe T2 Wi-Fi (`BCM4355` and `BCM4377b`)**: bundles `T2WLANInjector 1.2.1` + `T2WLANHashstore 1.2.1` (`MinKernel = 25.0.0`) and verifies/stages user-owned local pre-Tahoe donor firmware into `/usr/local/share/firmware/wifi/` without modifying `/System`:
   * `MacBookAir8,1` and `MacBookAir8,2` (`BCM4355`, `C-4355__s-C1`): macOS 12 Monterey and macOS 14 Sonoma verified SHA-256 donor manifests
   * `MacBookAir9,1`, `MacBookPro15,4`, and `MacBookPro16,3` (`BCM4377b`, `C-4377__s-B3`): macOS 15.7.7 (`24G720`) verified SHA-256 donor manifest
   * `iMacPro1,1`, `MacBookPro15,1`, `MacBookPro15,2`, `MacBookPro15,3`, and `Macmini8,1`: native `BCM4364` Wi-Fi supported out of the box in macOS Tahoe
@@ -98,7 +98,7 @@ This repository is licensed under the [BSD 4-Clause License](./LICENSE.txt) (ups
 
 *This product includes software developed by Dortania and OpenCore Legacy Patcher contributors.*
 
-Bundled third-party components (`OpenCorePkg 1.0.9`, `Lilu 1.7.2`, `DebugEnhancer 1.1.1`, `T2TahoeFixup 1.2.0`, `T2WLANInjector 1.2.0`, `T2WLANHashstore 1.2.0`, `OpenSSL 3.1.3`, `GNU Binutils 2.41 strings`, `wxPython 4.2.2`, and Python dependencies) remain under their respective licenses. Complete verbatim notices are in [THIRD-PARTY-NOTICES.txt](./THIRD-PARTY-NOTICES.txt), summarized in [docs/LICENSE.md](./docs/LICENSE.md), and packaged inside every distributed `.app` and `.pkg`.
+Bundled third-party components (`OpenCorePkg 1.0.9`, `Lilu 1.7.2`, `DebugEnhancer 1.1.1`, `T2TahoeFixup 1.2.1`, `T2WLANInjector 1.2.1`, `T2WLANHashstore 1.2.1`, `OpenSSL 3.1.3`, `GNU Binutils 2.41 strings`, `wxPython 4.2.2`, and Python dependencies) remain under their respective licenses. Complete verbatim notices are in [THIRD-PARTY-NOTICES.txt](./THIRD-PARTY-NOTICES.txt), summarized in [docs/LICENSE.md](./docs/LICENSE.md), and packaged inside every distributed `.app` and `.pkg`.
 
 ## Credits
 
