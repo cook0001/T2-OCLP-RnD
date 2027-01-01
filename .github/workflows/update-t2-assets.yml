@@ -97,6 +97,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           BASE_BRANCH: ${{ github.event.repository.default_branch }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
           git add -A -- \
@@ -120,6 +121,15 @@ jobs:
           BRANCH="bot/update-t2tahoefixup-${SAFE_VER}"
           TITLE="Update T2TahoeFixup and T2WLAN kexts to ${NEW_VER}"
 
+          EXISTING=$(gh pr list --head "$BRANCH" --base "$BASE_BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$EXISTING" ] && [ "$EVENT_NAME" = "schedule" ]; then
+            CLOSED_PR=$(gh pr list --head "$BRANCH" --base "$BASE_BRANCH" --state closed --limit 1 --json number --jq '.[0].number // empty')
+            if [ -n "$CLOSED_PR" ]; then
+              echo "Skipping ${BRANCH}: version ${NEW_VER} already has closed PR #${CLOSED_PR}. Trigger workflow_dispatch to override."
+              exit 0
+            fi
+          fi
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BRANCH"
@@ -136,7 +146,6 @@ jobs:
             echo "> T2 kext updates affect OpenCore boot and Wi-Fi bring-up. Hardware-test an EFI built from this branch on a T2 Mac before marking ready for review and merging. This PR is opened as a draft and is never auto-merged."
           } > "$RUNNER_TEMP/pr.md"
 
-          EXISTING=$(gh pr list --head "$BRANCH" --base "$BASE_BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -n "$EXISTING" ]; then
             gh pr edit "$EXISTING" --title "$TITLE" --body-file "$RUNNER_TEMP/pr.md"
           else

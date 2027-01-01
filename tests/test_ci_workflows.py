@@ -197,6 +197,21 @@ class GitHubWorkflowsTests(unittest.TestCase):
         for entry in dep["updates"]:
             self.assertEqual(entry.get("target-branch"), "main")
 
+    def test_update_t2_assets_skips_previously_closed_version_on_schedule(self) -> None:
+        wf = _load_yaml(WORKFLOWS_DIR / "update-t2-assets.yml")
+        triggers = _workflow_on_block(wf)
+        self.assertIn("schedule", triggers)
+        self.assertIn("workflow_dispatch", triggers)
+
+        raw = (WORKFLOWS_DIR / "update-t2-assets.yml").read_text(encoding="utf-8")
+        self.assertIn("EVENT_NAME: ${{ github.event_name }}", raw)
+        self.assertIn("--state closed", raw)
+        self.assertLess(
+            raw.index("--state closed"),
+            raw.index('git push --force "$REMOTE"'),
+            msg="Closed-PR check must run before pushing the bot branch",
+        )
+
     def test_release_notes_pr_template_and_ruff_config_exist(self) -> None:
         rel = _load_yaml(GITHUB_DIR / "release.yml")
         self.assertIn("changelog", rel)
